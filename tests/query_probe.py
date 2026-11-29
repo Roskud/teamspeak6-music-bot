@@ -2,6 +2,7 @@
 """ServerQuery chat probe: how a TeamSpeak server delivers text messages between query clients.
 
 Diagnostic only (always exits 0): prints every step and every raw line the clients receive.
+It found the TeamSpeak 6 SSH shell prompt and echo that QueryConnection now handles.
 
     python tests/query_probe.py --password <serveradmin password> [--port 10011|10022]
 """

@@ -14,7 +14,6 @@ jobs:
       fail-fast: false
       matrix:
         audiobot: [stable, nightly]
-    continue-on-error: ${{ matrix.audiobot == 'nightly' }}   # nightly: develop branch of TS3AudioBot
     steps:
       - uses: actions/checkout@v4
 
@@ -28,11 +27,6 @@ jobs:
             > "$GITHUB_WORKSPACE/ts3server.log" 2>&1 &
           for i in $(seq 1 30); do nc -z 127.0.0.1 10011 && nc -z 127.0.0.1 10022 && break; sleep 1; done
           nc -z 127.0.0.1 10011 && nc -z 127.0.0.1 10022
-
-      - name: Query chat probe (baseline for TeamSpeak 6)
-        if: matrix.audiobot == 'stable'
-        timeout-minutes: 3
-        run: python3 tests/query_probe.py --password e2e-Secret --tag ts3
 
       - name: Install VibeSpeak (non-interactive)
         timeout-minutes: 8
@@ -66,7 +60,6 @@ jobs:
   linux-teamspeak6:
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    continue-on-error: true   # TeamSpeak 6 server is in beta: exploratory until it is stable
     steps:
       - uses: actions/checkout@v4
 
@@ -95,12 +88,6 @@ jobs:
           ss -ltnup | grep -E 'tsserver|9987|10022|10080|10011' || true
           nc -z 127.0.0.1 10022
 
-      - name: Query chat probe (empty server)
-        timeout-minutes: 3
-        run: |
-          python3 -m venv "$RUNNER_TEMP/probe" && "$RUNNER_TEMP/probe/bin/pip" install --quiet paramiko
-          "$RUNNER_TEMP/probe/bin/python" tests/query_probe.py --port 10022 --password e2e-Secret --tag ts6
-
       - name: Install VibeSpeak (SSH ServerQuery found on 10022, TS3AudioBot build chosen by the installer)
         timeout-minutes: 8
         run: |
@@ -113,10 +100,6 @@ jobs:
           set -o pipefail
           sudo vibespeak check | tee check.txt
           grep -q "TeamSpeak 6" check.txt
-
-      - name: Query chat probe (bridge and TS3AudioBot online)
-        timeout-minutes: 3
-        run: sudo /opt/ts3audiobot/venv/bin/python3 tests/query_probe.py --port 10022 --password e2e-Secret --tag live
 
       - name: Live chat checks over SSH ServerQuery
         timeout-minutes: 5
@@ -136,7 +119,6 @@ jobs:
       fail-fast: false
       matrix:
         audiobot: [stable, nightly]
-    continue-on-error: ${{ matrix.audiobot == 'nightly' }}
     steps:
       - uses: actions/checkout@v4
 
