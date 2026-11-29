@@ -89,6 +89,15 @@ class ConfigParsingTest(unittest.TestCase):
         # an empty template value must not swallow the next line
         self.assertEqual(yb.parse_serveradmin_password("Пароль:\nAPI Key=abc\n"), "")
 
+    def test_credentials_template(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "server", "credentials.example.txt"), encoding="utf-8") as fh:
+            template = fh.read()
+        self.assertEqual(yb.parse_serveradmin_password(template), "")
+        self.assertEqual(yb.parse_serveradmin_password(template.replace("\npassword=\n", "\npassword=Abc1\n")), "Abc1")
+        pasted = template + '\n  loginname= "serveradmin", password= "Zx9+Q"\n'
+        self.assertEqual(yb.parse_serveradmin_password(pasted), "Zx9+Q")
+
     def test_token_formats(self):
         token = "y0_AgAAAAB-test_123"
         self.assertEqual(yb.parse_yandex_token(token), token)

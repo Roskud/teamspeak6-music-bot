@@ -802,7 +802,8 @@ def _read_text(path):
 
 
 _PASSWORD_PATTERNS = (
-    re.compile(r'password\s*=\s*"([^"]+)"', re.I),                        # TeamSpeak console output
+    # TeamSpeak console output on first start:  loginname= "serveradmin", password= "xxxx"
+    re.compile(r'loginname\s*=\s*"[^"\r\n]*"\s*,\s*password\s*=\s*"([^"\r\n]+)"', re.I),
     re.compile(r"^[ \t]*(?:Пароль|Password)[ \t]*[:=][ \t]*(\S+)", re.I | re.M),
 )
 
@@ -2310,7 +2311,8 @@ class TS3Bridge:
                     print(f"[TS3] ServerQuery login rejected: {exc}. Check the serveradmin password "
                           f"(bridge_config.json, server/credentials.txt or TS3_QUERY_PASSWORD).")
                 except Exception as exc:
-                    print(f"[TS3] Event connection failed: {exc}")
+                    hint = "" if self.password else " (the serveradmin password is not configured)"
+                    print(f"[TS3] Event connection failed: {exc}{hint}")
                 if self.event_conn is None:
                     self._stopped.wait(backoff)
                     backoff = min(backoff * 2, 60.0)

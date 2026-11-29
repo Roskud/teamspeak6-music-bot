@@ -20,8 +20,15 @@ server/crashdumps/
 server/files/
 __pycache__/
 *.pyc
+venv/
+.venv/
 
-# Private tokens & credentials
+# Private tokens & credentials (never commit them)
 *yandex_token.txt
 yandex_token.txt
-
+bridge_config.json
+server/credentials.txt
+server/ssh_host_rsa_key
+# TS3AudioBot writes the private bot identity key into bot.toml:
+# the tracked template is bot/bots/default/bot.example.toml
+bot/bots/*/bot.toml

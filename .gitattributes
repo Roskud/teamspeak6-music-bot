@@ -1,0 +1,4 @@
+# Windows scripts need CRLF, shell scripts must keep LF (a CRLF install.sh breaks bash)
+*.bat text eol=crlf
+*.sh  text eol=lf
+*.py  text eol=lf
