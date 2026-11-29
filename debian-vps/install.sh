@@ -28,7 +28,7 @@ PY="$INSTALL_DIR/venv/bin/python3"
 BRANCH="${VIBESPEAK_BRANCH:-main}"
 RAW_URL="https://raw.githubusercontent.com/Roskud/teamspeak6-music-bot/$BRANCH"
 TS3AB_RELEASE="https://github.com/Splamy/TS3AudioBot/releases/download/0.12.0"
-TS3AB_NIGHTLY="https://splamy.de/api/nightly/ts3ab"
+TS3AB_NIGHTLY="https://splamy.de/api/nightly/projects/ts3ab"
 TS3AB_MARKER="$INSTALL_DIR/.audiobot_build"
 REPO_FILES=(
   bot/ym_bridge.py bot/ym_logo.png bot/NLog.config bot/rights.toml requirements.txt

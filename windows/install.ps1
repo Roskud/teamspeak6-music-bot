@@ -37,7 +37,7 @@ $Downloads = @{
     Python    = 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip'
     GetPip    = 'https://bootstrap.pypa.io/get-pip.py'
     AudioBot  = 'https://github.com/Splamy/TS3AudioBot/releases/download/0.12.0/TS3AudioBot_win_x64.zip'
-    Nightly   = 'https://splamy.de/api/nightly/ts3ab/develop_win_x64/download'
+    Nightly   = 'https://splamy.de/api/nightly/projects/ts3ab/develop_win_x64/download'
     Ffmpeg    = 'https://github.com/GyanD/codexffmpeg/releases/download/7.1.1/ffmpeg-7.1.1-essentials_build.zip'
     Ts3Server = 'https://files.teamspeak-services.com/releases/server/3.13.7/teamspeak3-server_win64-3.13.7.zip'
 }
