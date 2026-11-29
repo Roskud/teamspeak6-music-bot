@@ -1,6 +1,6 @@
 # 🐧 VibeSpeak — установка на Linux VPS (Debian / Ubuntu)
 
-Пошаговая инструкция для установки музыкального бота **VibeSpeak** на виртуальный выделенный сервер (VPS) под **Debian 10 / 11 / 12** или **Ubuntu 20.04 / 22.04 / 24.04** (архитектура x86_64).
+Пошаговая инструкция для установки музыкального бота **VibeSpeak** на виртуальный выделенный сервер (VPS) под **Debian 10 / 11 / 12** или **Ubuntu 20.04 / 22.04 / 24.04** (процессор x86_64, ARM64 или ARMv7).
 
 ---
 
@@ -40,13 +40,25 @@ VIBESPEAK_BRANCH=<ветка> bash -c "$(curl -fsSL https://raw.githubuserconten
 
 ## ⚙️ Что спросит мастер установки
 
+Каждый ответ сразу проверяется: установщик пробует войти в ServerQuery и проверяет токен; при ошибке переспрашивает (до 3 раз).
+
 1. **Адрес сервера TeamSpeak** (`127.0.0.1` по умолчанию) — Enter, если сервер на этом же VPS; иначе IP или домен.
 2. **Голосовой порт** (`9987` по умолчанию). Нестандартный порт записывается и в `bot.toml` основного бота, и в настройки временных ботов.
-3. **Порт ServerQuery** (`10011` по умолчанию; `10022` — для TeamSpeak 6).
+3. **Порт ServerQuery**: если сервер TeamSpeak на этом же VPS, установщик сам найдёт его порт (`10011` — TeamSpeak 3, `10022` — SSH-ServerQuery TeamSpeak 6).
 4. **Пароль serveradmin** — ввод скрыт. Забыли пароль? На своём сервере его можно задать параметром запуска `serveradmin_password=новый_пароль`.
 5. **Токен Яндекс.Музыки** — для полных треков без лимита 30 секунд (как получить — в основном [README](../README.md#-полные-треки-без-лимита-30-секунд)); ввод скрыт, Enter — добавить позже.
 
 При повторном запуске мастер предлагает текущие значения: достаточно нажимать Enter.
+
+В конце установщик запускает бота и показывает, подключился ли шлюз к ServerQuery и зашёл ли бот на сервер.
+
+### Установка без вопросов
+
+```bash
+sudo VIBESPEAK_NONINTERACTIVE=1 VIBESPEAK_QUERY_PASSWORD='пароль' VIBESPEAK_TOKEN='y0_...' bash install.sh
+```
+
+Переменные: `VIBESPEAK_HOST`, `VIBESPEAK_VOICE_PORT`, `VIBESPEAK_QUERY_PORT`, `VIBESPEAK_QUERY_PASSWORD`, `VIBESPEAK_TOKEN`, `VIBESPEAK_YANDEX_PROXY`, `VIBESPEAK_BRANCH`.
 
 ---
 
@@ -63,14 +75,17 @@ vibespeak update
 ## 🎛️ Управление ботом (утилита vibespeak)
 
 ```bash
-vibespeak status   # статус бота
-vibespeak logs     # логи в реальном времени (Ctrl+C — выход)
-vibespeak restart  # перезапуск
-vibespeak token    # изменить токен Яндекс.Музыки
-vibespeak config   # изменить адрес сервера или пароль serveradmin
-vibespeak update   # обновить VibeSpeak
-vibespeak stop     # остановить
-vibespeak start    # запустить
+vibespeak status     # статус бота
+vibespeak logs       # логи в реальном времени (Ctrl+C — выход)
+vibespeak check      # проверить пароль ServerQuery, TS3AudioBot и токен
+vibespeak restart    # перезапуск
+vibespeak token      # изменить токен Яндекс.Музыки (с проверкой)
+vibespeak config     # изменить адрес сервера или пароль serveradmin (с проверкой)
+vibespeak admin-key  # создать одноразовый ключ привилегий Server Admin
+vibespeak update     # обновить VibeSpeak
+vibespeak stop       # остановить
+vibespeak start      # запустить
+vibespeak uninstall  # удалить VibeSpeak
 ```
 
 Стандартные команды `systemd` тоже работают:
@@ -98,6 +113,8 @@ ssh -L 58913:localhost:58913 root@IP_VPS
 
 ## 🔍 Решение проблем
 
+Начните с `vibespeak check` — он покажет, что именно не работает.
+
 ### 1. Бот не заходит на сервер
 * Проверьте, что сервер TeamSpeak запущен:
   ```bash
@@ -114,6 +131,13 @@ ssh -L 58913:localhost:58913 root@IP_VPS
 
 ### 3. Треки играют только 30 секунд
 * Не указан токен Яндекс.Музыки или он устарел (в логах: `Token rejected`). Укажите новый: `vibespeak token`.
+
+### 4. «Яндекс.Музыка недоступна из страны... (ошибка 451)»
+* VPS находится вне региона Яндекс.Музыки. Добавьте в `bridge_config.json` прокси в стране, где сервис доступен: `"yandex_proxy": "socks5://логин:пароль@хост:1080"` (или `http://хост:3128`), затем `vibespeak restart`. Радио работает без прокси.
+
+### 5. TS3AudioBot перезапускается по кругу
+* `Couldn't find libopus` — установите `libopus-dev` (`apt-get install libopus-dev`); новый установщик ставит его сам.
+* Ошибки OpenSSL/`libssl` — нужен пакет `libssl1.1` (установщик пытается поставить его автоматически).
 
 ---
 

@@ -44,6 +44,47 @@ jobs:
           sudo journalctl -u ts3audiobot --no-pager -n 400 || true
           tail -n 60 ts3server.log || true
 
+  linux-teamspeak6:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    continue-on-error: true   # TeamSpeak 6 server is in beta: exploratory until it is stable
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the TeamSpeak 6 server
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --repo teamspeak/teamspeak6-server --limit 5
+          gh release download --repo teamspeak/teamspeak6-server --pattern '*linux*amd64*' --dir ts6
+          ls -la ts6
+          mkdir ts6/server && tar -xf ts6/*.tar.* -C ts6/server --strip-components=1
+          ls -la ts6/server
+          ./ts6/server/tsserver --help || true
+
+      - name: Start the TeamSpeak 6 server
+        run: |
+          cd ts6/server
+          export TSSERVER_LICENSE_ACCEPTED=accept
+          nohup ./tsserver --accept-license --query-ssh-enable --query-admin-password=e2e-Secret \
+            > "$GITHUB_WORKSPACE/ts6server.log" 2>&1 &
+          for i in $(seq 1 40); do nc -z 127.0.0.1 10022 && break; sleep 1; done
+          cat "$GITHUB_WORKSPACE/ts6server.log" | tail -40
+          ss -ltnup | grep -E 'tsserver|9987|10022|10080|10011' || true
+          nc -z 127.0.0.1 10022
+
+      - name: Install VibeSpeak (SSH ServerQuery on 10022)
+        run: sudo VIBESPEAK_NONINTERACTIVE=1 VIBESPEAK_QUERY_PORT=10022 VIBESPEAK_QUERY_PASSWORD=e2e-Secret bash debian-vps/install.sh
+
+      - name: Live chat checks over SSH ServerQuery
+        run: sudo /opt/ts3audiobot/venv/bin/python3 tests/e2e_live.py --port 10022 --password e2e-Secret
+
+      - name: Logs
+        if: always()
+        run: |
+          sudo journalctl -u ts3audiobot --no-pager -n 300 || true
+          tail -n 80 ts6server.log || true
+
   windows-teamspeak3:
     runs-on: windows-latest
     timeout-minutes: 30
