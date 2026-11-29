@@ -95,12 +95,18 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/probe" && "$RUNNER_TEMP/probe/bin/pip" install --quiet paramiko
           "$RUNNER_TEMP/probe/bin/python" tests/query_probe.py --port 10022 --password e2e-Secret --tag ts6
 
-      - name: Install VibeSpeak (SSH ServerQuery on 10022, TS3AudioBot nightly)
+      - name: Install VibeSpeak (SSH ServerQuery found on 10022, TS3AudioBot build chosen by the installer)
         timeout-minutes: 8
         run: |
-          sudo VIBESPEAK_NONINTERACTIVE=1 VIBESPEAK_AUDIOBOT=nightly VIBESPEAK_QUERY_PORT=10022 \
-            VIBESPEAK_QUERY_PASSWORD=e2e-Secret bash debian-vps/install.sh
+          sudo VIBESPEAK_NONINTERACTIVE=1 VIBESPEAK_QUERY_PASSWORD=e2e-Secret bash debian-vps/install.sh
           ls -la /opt/ts3audiobot
+          test "$(cat /opt/ts3audiobot/.audiobot_build)" = nightly   # TeamSpeak 6 needs the nightly build
+
+      - name: Diagnostics (vibespeak check)
+        run: |
+          set -o pipefail
+          sudo vibespeak check | tee check.txt
+          grep -q "TeamSpeak 6" check.txt
 
       - name: Query chat probe (bridge and TS3AudioBot online)
         timeout-minutes: 3
