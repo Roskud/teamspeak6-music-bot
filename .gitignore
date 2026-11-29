@@ -2,6 +2,7 @@
 bot/ffmpeg.exe
 bot/ffprobe.exe
 bot/TS3AudioBot.exe
+bot/.audiobot_build
 bot/WebInterface/
 bot/python/
 server/*

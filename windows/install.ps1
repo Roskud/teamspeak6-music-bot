@@ -21,6 +21,7 @@ param(
     [string]$QueryPassword = $env:VIBESPEAK_QUERY_PASSWORD,
     [string]$Token = $env:VIBESPEAK_TOKEN,
     [string]$YandexProxy = $env:VIBESPEAK_YANDEX_PROXY,
+    [string]$AudioBot = $env:VIBESPEAK_AUDIOBOT,
     [ValidateSet('ask', 'yes', 'no')][string]$Autostart = 'ask',
     [ValidateSet('ask', 'yes', 'no')][string]$LocalServer = 'ask',
     [switch]$AcceptTeamSpeakLicense,
@@ -36,6 +37,7 @@ $Downloads = @{
     Python    = 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip'
     GetPip    = 'https://bootstrap.pypa.io/get-pip.py'
     AudioBot  = 'https://github.com/Splamy/TS3AudioBot/releases/download/0.12.0/TS3AudioBot_win_x64.zip'
+    Nightly   = 'https://splamy.de/api/nightly/ts3ab/develop_win_x64/download'
     Ffmpeg    = 'https://github.com/GyanD/codexffmpeg/releases/download/7.1.1/ffmpeg-7.1.1-essentials_build.zip'
     Ts3Server = 'https://files.teamspeak-services.com/releases/server/3.13.7/teamspeak3-server_win64-3.13.7.zip'
 }
@@ -128,12 +130,29 @@ function Install-Python {
 }
 
 function Install-AudioBot {
-    if (Test-Path (Join-Path $BotDir 'TS3AudioBot.exe')) { Write-Host 'TS3AudioBot уже установлен.'; return }
-    Write-Step 'TS3AudioBot 0.12.0...'
+    # stable — выпуск 0.12.0, работает с серверами TeamSpeak 3; nightly — сборка ветки develop:
+    # понимает лицензию серверов TeamSpeak 6 (0.12.0 к ним не подключается: «Invalid license block type 8»)
+    $installed = 'stable'
+    if (Test-Path $AudioBotMarker) { $installed = (Get-Content $AudioBotMarker -Raw).Trim() }
+    $build = $AudioBot
+    if (-not $build) { $build = $installed }
+    if (@('stable', 'nightly') -notcontains $build) { Stop-Install "-AudioBot: ожидается stable или nightly, получено «$build»." }
+    if ((Test-Path (Join-Path $BotDir 'TS3AudioBot.exe')) -and $installed -eq $build) {
+        Write-Host "TS3AudioBot ($build) уже установлен."
+        return
+    }
+    Write-Step "TS3AudioBot ($build)..."
     $zip = Join-Path $env:TEMP 'vibespeak-ts3audiobot.zip'
-    Get-File $Downloads.AudioBot $zip
+    if ($build -eq 'nightly') { Get-File $Downloads.Nightly $zip } else { Get-File $Downloads.AudioBot $zip }
+    # библиотеки другой сборки не должны смешиваться с новой
+    Get-ChildItem -Path $BotDir -File | Where-Object {
+        $_.Name -like 'TS3AudioBot*' -or $_.Extension -eq '.dll' -or ($_.Extension -eq '.json' -and $_.Name -ne 'bridge_config.json')
+    } | Remove-Item -Force
+    $web = Join-Path $BotDir 'WebInterface'
+    if (Test-Path $web) { Remove-Item $web -Recurse -Force }
     Expand-Archive -Path $zip -DestinationPath $BotDir -Force
     Remove-Item $zip -Force
+    Write-TextFile $AudioBotMarker $build
 }
 
 function Install-Ffmpeg {

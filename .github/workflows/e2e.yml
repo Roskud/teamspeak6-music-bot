@@ -102,8 +102,14 @@ jobs:
           tail -n 80 ts6server.log || true
 
   windows-teamspeak3:
+    name: windows-teamspeak3 (TS3AudioBot ${{ matrix.audiobot }})
     runs-on: windows-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        audiobot: [stable, nightly]
+    continue-on-error: ${{ matrix.audiobot == 'nightly' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -120,7 +126,7 @@ jobs:
 
       - name: Install VibeSpeak with a local TeamSpeak 3 server (non-interactive)
         shell: powershell
-        run: .\windows\install.ps1 -NonInteractive -LocalServer yes -AcceptTeamSpeakLicense -Autostart yes
+        run: .\windows\install.ps1 -NonInteractive -LocalServer yes -AcceptTeamSpeakLicense -Autostart yes -AudioBot ${{ matrix.audiobot }}
 
       - name: Diagnostics (vibespeak check)
         shell: powershell
