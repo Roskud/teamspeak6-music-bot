@@ -2466,7 +2466,7 @@ def query_server_version(cfg):
                            protocol=cfg["query_protocol"], server_id=cfg["server_id"], timeout=8.0)
     for attempt in range(2):  # one retry: a busy server sometimes drops a fresh session
         try:
-            conn.open("VibeSpeakCheck")
+            conn.open(f"VibeSpeakCheck{random.randint(100, 999)}")  # unique: the last check may still be listed
             info = next((e for e in conn.request("version").entries() if "version" in e), {})
             return EXIT_OK, {"version": info.get("version", "?"), "platform": info.get("platform", ""),
                              "protocol": conn.protocol}
@@ -2532,7 +2532,7 @@ def create_admin_key(cfg):
     conn = QueryConnection(cfg["host"], cfg["query_port"], cfg["user"], cfg["password"],
                            protocol=cfg["query_protocol"], server_id=cfg["server_id"], timeout=8.0)
     try:
-        conn.open("VibeSpeakSetup")
+        conn.open(f"VibeSpeakSetup{random.randint(100, 999)}")
         groups = conn.request("servergrouplist").entries()
         sgid = next((g.get("sgid") for g in groups if g.get("name") == "Server Admin" and g.get("type") == "1"), "6")
         reply = conn.request(f"privilegekeyadd tokentype=0 tokenid1={sgid} tokenid2=0 "

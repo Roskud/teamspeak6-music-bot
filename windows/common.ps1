@@ -78,8 +78,9 @@ function Wait-Port([int]$Port, [int]$Seconds) {
     return $false
 }
 
-function Invoke-Native([string]$Exe, [string[]]$Arguments, [hashtable]$Environment = @{}) {
+function Invoke-Native([string]$Exe, [string[]]$Arguments, [hashtable]$Environment = @{}, [switch]$Capture) {
     # Runs a console program in bot\ and returns its exit code; its output goes straight to the screen.
+    # -Capture: returns the lines it printed instead (stderr is dropped).
     $saved = @{}
     foreach ($key in @($Environment.Keys) + 'PYTHONIOENCODING') {
         $saved[$key] = [Environment]::GetEnvironmentVariable($key, 'Process')
@@ -92,6 +93,7 @@ function Invoke-Native([string]$Exe, [string[]]$Arguments, [hashtable]$Environme
     $ErrorActionPreference = 'Continue'  # stderr of native programs must not stop the script
     Push-Location $BotDir
     try {
+        if ($Capture) { return @(& $Exe @Arguments 2>$null) }
         & $Exe @Arguments | Out-Host
         return $LASTEXITCODE
     } finally {

@@ -361,6 +361,18 @@ for ($attempt = 1; $attempt -le 3; $attempt++) {
     Write-Host 'Попробуйте ещё раз (Enter оставляет введённое значение).'
 }
 
+# Сборка TS3AudioBot по версии сервера: к TeamSpeak 6 подключается только nightly
+if ($code -eq 0 -and -not $AudioBot -and (Get-Content $AudioBotMarker -Raw -ErrorAction SilentlyContinue) -notmatch 'nightly') {
+    $version = Invoke-Native $Py @('ym_bridge.py', '--server-version') @{
+        TS3_SERVER_HOST = $hostValue; TS3_QUERY_PORT = $query; TS3_QUERY_PASSWORD = $password
+    } -Capture | Select-Object -Last 1
+    if ("$version" -like '6.*') {
+        Write-Host "Сервер TeamSpeak ${version}: нужна сборка TS3AudioBot nightly (0.12 к TeamSpeak 6 не подключается)."
+        $AudioBot = 'nightly'
+        Install-AudioBot
+    }
+}
+
 Write-Step '[4/5] Яндекс.Музыка'
 $tokenValue = $Token
 if (-not $tokenValue -and (Test-Path $TokenPath)) {

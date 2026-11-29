@@ -428,7 +428,7 @@ chmod 600 "$CONFIG"
 # ------------------------------------------------------------------------------
 # Сборка TS3AudioBot по версии сервера: к TeamSpeak 6 подключается только nightly
 if [ -z "${VIBESPEAK_AUDIOBOT:-}" ] && [ "$AUDIOBOT_BUILD" = stable ]; then
-  SERVER_VERSION=$(bridge_check --server-version 2>/dev/null || true)
+  SERVER_VERSION=$(bridge_check --server-version 2>/dev/null | tail -n 1 || true)
   case "$SERVER_VERSION" in
     6.*) echo "Сервер TeamSpeak $SERVER_VERSION: нужна сборка TS3AudioBot nightly (0.12 к TeamSpeak 6 не подключается)."
          AUDIOBOT_BUILD=nightly ;;
