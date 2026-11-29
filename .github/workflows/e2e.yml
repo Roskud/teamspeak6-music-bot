@@ -29,6 +29,7 @@ jobs:
         run: sudo vibespeak check
 
       - name: Live chat checks
+        timeout-minutes: 5
         run: sudo /opt/ts3audiobot/venv/bin/python3 tests/e2e_live.py --password e2e-Secret
 
       - name: Service stops cleanly
@@ -77,9 +78,11 @@ jobs:
           nc -z 127.0.0.1 10022
 
       - name: Install VibeSpeak (SSH ServerQuery on 10022)
+        timeout-minutes: 8
         run: sudo VIBESPEAK_NONINTERACTIVE=1 VIBESPEAK_QUERY_PORT=10022 VIBESPEAK_QUERY_PASSWORD=e2e-Secret bash debian-vps/install.sh
 
       - name: Live chat checks over SSH ServerQuery
+        timeout-minutes: 5
         run: sudo /opt/ts3audiobot/venv/bin/python3 tests/e2e_live.py --port 10022 --password e2e-Secret
 
       - name: Logs
@@ -114,6 +117,7 @@ jobs:
         run: .\windows\vibespeak.ps1 check
 
       - name: Live chat checks
+        timeout-minutes: 5
         shell: powershell
         run: |
           $password = (Get-Content bot\bridge_config.json -Raw | ConvertFrom-Json).query_password
