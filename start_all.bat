@@ -1,11 +1,12 @@
 @echo off
-title Start TeamSpeak 6 Server and VibeSpeak
+chcp 65001 >nul
+title Start TeamSpeak Server and VibeSpeak
 echo ============================================================
 echo   Запуск локального TeamSpeak сервера и VibeSpeak
 echo ============================================================
 
 cd /d "%~dp0"
-echo 1. Запуск сервера TeamSpeak 3/6...
+echo 1. Запуск сервера TeamSpeak...
 start "" call start_server.bat
 
 echo Ожидание инициализации сервера (4 сек)...
@@ -18,6 +19,8 @@ echo.
 echo ============================================================
 echo  Сервер запущен: localhost:9987
 echo  Веб-интерфейс бота: http://localhost:58913
-echo  Ключ администратора сервера сохранен в: server\credentials.txt
+echo  Первый запуск: окно сервера покажет пароль serveradmin и ключ
+echo  привилегий. Пароль впишите в server\credentials.txt
+echo  ^(шаблон: server\credentials.example.txt^) и перезапустите бота.
 echo ============================================================
 pause

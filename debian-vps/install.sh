@@ -1,11 +1,27 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Скрипт автоматической установки Музыкального Бота VibeSpeak на Debian / Ubuntu
-# Поддержка: TeamSpeak 6 и TeamSpeak 3, Яндекс.Музыка, Мульти-боты, Радио 24/7
+# Установка музыкального бота VibeSpeak на Debian / Ubuntu
+# TeamSpeak 6 и TeamSpeak 3 • Яндекс.Музыка • Мульти-боты • Радио 24/7
+#
+# Повторный запуск обновляет бота и сохраняет настройки: bridge_config.json,
+# yandex_token.txt и идентичность бота (bots/default/bot.toml).
+# Ветка для загрузки файлов: VIBESPEAK_BRANCH=<ветка> (по умолчанию main).
 # ==============================================================================
-set -e
+set -eo pipefail
 
-# Цвета для вывода
+INSTALL_DIR=/opt/ts3audiobot
+CONFIG="$INSTALL_DIR/bridge_config.json"
+TOKEN_FILE="$INSTALL_DIR/yandex_token.txt"
+BOT_TOML="$INSTALL_DIR/bots/default/bot.toml"
+BRANCH="${VIBESPEAK_BRANCH:-main}"
+RAW_URL="https://raw.githubusercontent.com/Roskud/teamspeak6-music-bot/$BRANCH"
+TS3AB_URL="https://github.com/Splamy/TS3AudioBot/releases/download/0.12.0/TS3AudioBot_linux_x64.tar.gz"
+REPO_FILES=(
+  bot/ym_bridge.py bot/ym_logo.png bot/NLog.config bot/rights.toml requirements.txt
+  debian-vps/ts3audiobot.service debian-vps/config/ts3audiobot.toml
+  debian-vps/config/bots/default/bot.toml debian-vps/config/disable_ytdl.sh
+)
+
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 BLUE='\033[0;34m'
@@ -13,268 +29,330 @@ YELLOW='\033[1;33m'
 CYAN='\033[0;36m'
 NC='\033[0m'
 
+step() { echo -e "${YELLOW}$*${NC}"; }
+# grep без -q: с pipefail ранний выход grep -q обрывает ldconfig (SIGPIPE) и проверка «врёт»
+have_libssl11() { ldconfig -p 2>/dev/null | grep -F 'libssl.so.1.1' >/dev/null; }
+warn() { echo -e "${YELLOW}[Внимание] $*${NC}" >&2; }
+fail() { echo -e "${RED}[Ошибка] $*${NC}" >&2; exit 1; }
+
 echo -e "${BLUE}================================================================${NC}"
 echo -e "${GREEN}  🎵 Установка Музыкального Бота VibeSpeak для TeamSpeak 6 / 3  ${NC}"
 echo -e "${BLUE}  Яндекс.Музыка • Мульти-боты • Очередь • Радио Lo-Fi 24/7        ${NC}"
 echo -e "${BLUE}================================================================${NC}"
 
-# Проверка root прав
-if [ "$EUID" -ne 0 ]; then
-  echo -e "${RED}[Ошибка] Пожалуйста, запустите скрипт от имени root (sudo ./install.sh)${NC}"
-  exit 1
-fi
+[ "$(id -u)" -eq 0 ] || fail "Запустите скрипт от имени root (sudo ./install.sh)"
+[ "$(uname -m)" = "x86_64" ] || fail "TS3AudioBot для Linux выпускается только для x86_64 (у вас: $(uname -m))."
 
-echo -e "${YELLOW}[1/6] Обновление пакетов и установка зависимостей...${NC}"
+# ------------------------------------------------------------------------------
+step "[1/6] Установка системных пакетов..."
+export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
-apt-get install -y ffmpeg libopus0 curl tar bzip2 ca-certificates \
-  python3 python3-pip python3-venv python3-full python3-setuptools 2>/dev/null || true
-apt-get install -y libasound2 2>/dev/null || apt-get install -y libasound2t64 2>/dev/null || true
+apt-get install -y ffmpeg libopus0 curl ca-certificates tar python3 python3-venv \
+  || fail "Не удалось установить обязательные пакеты (ffmpeg, libopus0, python3-venv)."
+# Необязательные пакеты: их может не быть в некоторых выпусках
+apt-get install -y nano >/dev/null 2>&1 || true
+apt-get install -y libasound2 >/dev/null 2>&1 || apt-get install -y libasound2t64 >/dev/null 2>&1 || true
 
-# Проверка и установка libssl1.1 (необходим для .NET Core 3.1 на Debian 12+ / Ubuntu 22.04+)
-if ! ldconfig -p 2>/dev/null | grep -q 'libssl.so.1.1'; then
-  echo -e "${YELLOW}Настройка совместимости libssl1.1 для .NET Core...${NC}"
-  ARCH=$(dpkg --print-architecture 2>/dev/null || echo "amd64")
-  if [ "$ARCH" = "amd64" ]; then
-    SSL_DEB="/tmp/libssl1.1_deb.deb"
-    curl -fsSL "http://ftp.debian.org/debian/pool/main/o/openssl/libssl1.1_1.1.1w-0+deb11u1_amd64.deb" -o "$SSL_DEB" 2>/dev/null || \
-    curl -fsSL "http://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb" -o "$SSL_DEB" 2>/dev/null || true
-    if [ -f "$SSL_DEB" ]; then
-      dpkg -i "$SSL_DEB" 2>/dev/null || apt-get install -f -y 2>/dev/null || true
-      rm -f "$SSL_DEB"
+# TS3AudioBot 0.12 собран на .NET Core 3.1, которому нужен libssl1.1.
+# В Debian 12+ и Ubuntu 22.04+ его нет в репозиториях: берём пакет из архива Debian 11 / Ubuntu 20.04.
+if ! have_libssl11; then
+  step "Установка libssl1.1 для .NET Core 3.1..."
+  SSL_DEB=""
+  for pool in https://deb.debian.org/debian/pool/main/o/openssl/ \
+              https://archive.debian.org/debian/pool/main/o/openssl/ \
+              http://security.ubuntu.com/ubuntu/pool/main/o/openssl/ \
+              http://archive.ubuntu.com/ubuntu/pool/main/o/openssl/; do
+    deb_name=$(curl -fsSL --max-time 20 "$pool" 2>/dev/null \
+      | grep -oE 'libssl1\.1_[0-9A-Za-z.+~-]+_amd64\.deb' | sort -uV | tail -n 1 || true)
+    if [ -n "$deb_name" ] && curl -fsSL --max-time 120 "$pool$deb_name" -o /tmp/libssl1.1.deb; then
+      SSL_DEB=/tmp/libssl1.1.deb
+      break
     fi
+  done
+  if [ -n "$SSL_DEB" ]; then
+    dpkg -i "$SSL_DEB" || apt-get install -f -y || true
+    rm -f "$SSL_DEB"
   fi
+  have_libssl11 \
+    || warn "libssl1.1 не установлен: TS3AudioBot может не запуститься. Установите пакет libssl1.1 вручную."
 fi
 
-echo -e "${YELLOW}[2/6] Создание пользователя ts3bot и рабочей директории...${NC}"
-id -u ts3bot &>/dev/null || useradd -r -m -d /opt/ts3audiobot -s /bin/false ts3bot
-mkdir -p /opt/ts3audiobot/logs
-cd /opt/ts3audiobot
+# ------------------------------------------------------------------------------
+step "[2/6] Пользователь ts3bot и каталог $INSTALL_DIR..."
+id -u ts3bot &>/dev/null || useradd --system --home-dir "$INSTALL_DIR" --shell /usr/sbin/nologin ts3bot
+install -d "$INSTALL_DIR" "$INSTALL_DIR/logs" "$INSTALL_DIR/bots/default"
 
-echo -e "${YELLOW}[3/6] Настройка виртуального окружения Python и yandex-music...${NC}"
-python3 -m venv /opt/ts3audiobot/venv
-/opt/ts3audiobot/venv/bin/pip install --upgrade pip --quiet 2>/dev/null || true
-/opt/ts3audiobot/venv/bin/pip install yandex-music requests --quiet
-
-echo -e "${YELLOW}[4/6] Скачивание и распаковка TS3AudioBot (Linux x64)...${NC}"
-curl -L https://github.com/Splamy/TS3AudioBot/releases/download/0.12.0/TS3AudioBot_linux_x64.tar.gz -o /tmp/ts3audiobot.tar.gz
-tar -xzf /tmp/ts3audiobot.tar.gz -C /opt/ts3audiobot/
-rm -f /tmp/ts3audiobot.tar.gz
-chmod +x /opt/ts3audiobot/TS3AudioBot
-
-echo -e "${YELLOW}[5/6] Копирование конфигураций и модулей VibeSpeak...${NC}"
-SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
-CLEANUP_REPO=false
-
-# Если скрипт запущен напрямую через curl / pipe или файлы репозитория отсутствуют:
-if [ ! -f "$SCRIPT_DIR/ym_bridge.py" ] || [ ! -d "$SCRIPT_DIR/config" ]; then
-  echo -e "${YELLOW}Скачивание актуальных модулей VibeSpeak с GitHub...${NC}"
-  TMP_REPO=$(mktemp -d /tmp/vibespeak_repo_XXXXXX)
-  if command -v git &>/dev/null; then
-    git clone --depth=1 https://github.com/Roskud/teamspeak6-music-bot.git "$TMP_REPO" --quiet 2>/dev/null || true
-  fi
-  if [ ! -f "$TMP_REPO/debian-vps/ym_bridge.py" ]; then
-    curl -fsSL https://github.com/Roskud/teamspeak6-music-bot/archive/refs/heads/main.tar.gz -o /tmp/repo.tar.gz
-    tar -xzf /tmp/repo.tar.gz -C "$TMP_REPO" --strip-components=1
-    rm -f /tmp/repo.tar.gz
-  fi
-  SCRIPT_DIR="$TMP_REPO/debian-vps"
-  CLEANUP_REPO=true
+# Файлы VibeSpeak: из клона репозитория или (при запуске через curl) только нужные файлы с GitHub
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)" || SCRIPT_DIR="$PWD"
+REPO_DIR="$(dirname "$SCRIPT_DIR")"
+TMP_REPO=""
+cleanup() { if [ -n "$TMP_REPO" ]; then rm -rf "$TMP_REPO"; fi; }
+trap cleanup EXIT
+if [ ! -f "$REPO_DIR/bot/ym_bridge.py" ] || [ ! -f "$REPO_DIR/debian-vps/config/ts3audiobot.toml" ]; then
+  step "Загрузка файлов VibeSpeak с GitHub (ветка $BRANCH)..."
+  TMP_REPO="$(mktemp -d /tmp/vibespeak_XXXXXX)"
+  for file in "${REPO_FILES[@]}"; do
+    mkdir -p "$TMP_REPO/$(dirname "$file")"
+    curl -fsSL --retry 3 "$RAW_URL/$file" -o "$TMP_REPO/$file" || fail "Не удалось скачать $file"
+  done
+  REPO_DIR="$TMP_REPO"
 fi
 
-mkdir -p /opt/ts3audiobot/bots/default
-cp "$SCRIPT_DIR/config/ts3audiobot.toml" /opt/ts3audiobot/ts3audiobot.toml
-cp "$SCRIPT_DIR/config/rights.toml" /opt/ts3audiobot/rights.toml
-cp "$SCRIPT_DIR/config/bots/default/bot.toml" /opt/ts3audiobot/bots/default/bot.toml
-cp "$SCRIPT_DIR/config/disable_ytdl.sh" /opt/ts3audiobot/disable_ytdl.sh
-chmod +x /opt/ts3audiobot/disable_ytdl.sh
-cp "$SCRIPT_DIR/ym_bridge.py" /opt/ts3audiobot/ym_bridge.py
-cp "$SCRIPT_DIR/config/ym_logo.png" /opt/ts3audiobot/ym_logo.png
-[ -f "$SCRIPT_DIR/config/yandex_token.txt" ] && cp "$SCRIPT_DIR/config/yandex_token.txt" /opt/ts3audiobot/yandex_token.txt || true
+# ------------------------------------------------------------------------------
+step "[3/6] Виртуальное окружение Python (yandex-music, paramiko)..."
+[ -x "$INSTALL_DIR/venv/bin/python3" ] || python3 -m venv "$INSTALL_DIR/venv"
+"$INSTALL_DIR/venv/bin/pip" install --upgrade pip --quiet || true
+"$INSTALL_DIR/venv/bin/pip" install --upgrade --quiet -r "$REPO_DIR/requirements.txt" \
+  || fail "Не удалось установить Python-зависимости (requirements.txt)."
 
-# Создание оптимизированного FFmpeg-лаунчера против заикания звука (Auto-Reconnect & Network Buffering)
-cat << 'EOF' > /opt/ts3audiobot/ffmpeg_opt.sh
+# ------------------------------------------------------------------------------
+step "[4/6] TS3AudioBot 0.12.0 (Linux x64)..."
+if [ ! -x "$INSTALL_DIR/TS3AudioBot" ]; then
+  curl -fL --retry 3 "$TS3AB_URL" -o /tmp/ts3audiobot.tar.gz || fail "Не удалось скачать TS3AudioBot."
+  tar -xzf /tmp/ts3audiobot.tar.gz -C "$INSTALL_DIR"
+  rm -f /tmp/ts3audiobot.tar.gz
+  chmod +x "$INSTALL_DIR/TS3AudioBot"
+else
+  echo "TS3AudioBot уже установлен."
+fi
+
+# ------------------------------------------------------------------------------
+step "[5/6] Конфигурация и модули VibeSpeak..."
+install -m 644 "$REPO_DIR/bot/ym_bridge.py" "$INSTALL_DIR/ym_bridge.py"
+install -m 644 "$REPO_DIR/bot/ym_logo.png" "$INSTALL_DIR/ym_logo.png"
+install -m 644 "$REPO_DIR/bot/NLog.config" "$INSTALL_DIR/NLog.config"
+install -m 644 "$REPO_DIR/bot/rights.toml" "$INSTALL_DIR/rights.toml"
+install -m 644 "$REPO_DIR/requirements.txt" "$INSTALL_DIR/requirements.txt"
+install -m 644 "$REPO_DIR/debian-vps/config/ts3audiobot.toml" "$INSTALL_DIR/ts3audiobot.toml"
+install -m 755 "$REPO_DIR/debian-vps/config/disable_ytdl.sh" "$INSTALL_DIR/disable_ytdl.sh"
+# TS3AudioBot записывает в bot.toml ключ идентичности бота: существующий файл не перезаписываем,
+# иначе бот получит новую идентичность и потеряет выданные ему на сервере группы и права.
+[ -f "$BOT_TOML" ] || install -m 644 "$REPO_DIR/debian-vps/config/bots/default/bot.toml" "$BOT_TOML"
+if [ -f "$REPO_DIR/debian-vps/config/yandex_token.txt" ] && [ ! -f "$TOKEN_FILE" ]; then
+  install -m 600 "$REPO_DIR/debian-vps/config/yandex_token.txt" "$TOKEN_FILE"
+fi
+
+# Обёртка ffmpeg: автопереподключение HTTP-потоков (меньше заиканий и обрывов)
+cat > "$INSTALL_DIR/ffmpeg_opt.sh" << 'EOF'
 #!/usr/bin/env bash
-# VibeSpeak Optimized FFmpeg Launcher:
-# Injects network buffer and auto-reconnect options for seamless HTTP audio playback without stuttering
-FFMPEG_BIN=$(command -v ffmpeg || echo "/usr/bin/ffmpeg")
-ARGS=()
+# VibeSpeak: adds auto-reconnect options before "-i" when ffmpeg reads an HTTP(S) stream.
+FFMPEG_BIN=$(command -v ffmpeg || echo /usr/bin/ffmpeg)
 HAS_HTTP=false
 for arg in "$@"; do
-    if [[ "$arg" =~ ^https?:// ]]; then
-        HAS_HTTP=true
-    fi
+  [[ "$arg" =~ ^https?:// ]] && HAS_HTTP=true
 done
-
+ARGS=()
 for arg in "$@"; do
-    if [ "$arg" = "-i" ] && [ "$HAS_HTTP" = true ]; then
-        ARGS+=("-reconnect" "1" "-reconnect_streamed" "1" "-reconnect_delay_max" "5" "-i")
-    else
-        ARGS+=("$arg")
-    fi
+  if [ "$arg" = "-i" ] && [ "$HAS_HTTP" = true ]; then
+    ARGS+=(-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -i)
+  else
+    ARGS+=("$arg")
+  fi
 done
-
 exec "$FFMPEG_BIN" "${ARGS[@]}"
 EOF
-chmod +x /opt/ts3audiobot/ffmpeg_opt.sh
+chmod 755 "$INSTALL_DIR/ffmpeg_opt.sh"
 
-# Привязка оптимизированного FFmpeg в конфигурацию TS3AudioBot
-sed -i 's|path = "ffmpeg"|path = "/opt/ts3audiobot/ffmpeg_opt.sh"|g' /opt/ts3audiobot/ts3audiobot.toml
-
-# Создание стартового скрипта start.sh
-cat << 'EOF' > /opt/ts3audiobot/start.sh
+# Запуск шлюза и TS3AudioBot одной службой: если один процесс падает, systemd перезапускает оба
+cat > "$INSTALL_DIR/start.sh" << 'EOF'
 #!/usr/bin/env bash
-cd /opt/ts3audiobot
+cd /opt/ts3audiobot || exit 1
 export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+# TS3AudioBot создаёт новый лог-файл при каждом запуске: старые удаляем
+find /opt/ts3audiobot/logs -name 'ts3audiobot_*.log' -mtime +14 -delete 2>/dev/null || true
 
-PY_BIN="/opt/ts3audiobot/venv/bin/python3"
-if [ ! -f "$PY_BIN" ]; then
-    PY_BIN="python3"
-fi
+PY_BIN=/opt/ts3audiobot/venv/bin/python3
+[ -x "$PY_BIN" ] || PY_BIN=python3
 
-$PY_BIN /opt/ts3audiobot/ym_bridge.py &
+"$PY_BIN" -u /opt/ts3audiobot/ym_bridge.py &
 BRIDGE_PID=$!
-
-cleanup() {
-    kill -TERM "$BRIDGE_PID" 2>/dev/null || true
-    exit 0
-}
-
-trap cleanup INT TERM
-
 /opt/ts3audiobot/TS3AudioBot --non-interactive &
 BOT_PID=$!
 
-wait -n "$BOT_PID" "$BRIDGE_PID" 2>/dev/null || wait "$BOT_PID" 2>/dev/null
-cleanup
-EOF
-chmod +x /opt/ts3audiobot/start.sh
+stop_all() {
+  kill -TERM "$BOT_PID" "$BRIDGE_PID" 2>/dev/null || true
+  wait "$BOT_PID" "$BRIDGE_PID" 2>/dev/null || true
+}
+trap 'stop_all; exit 0' INT TERM
 
-# ==============================================================================
-# Мастер интерактивной настройки подключения (поддерживает запуск через curl)
-# ==============================================================================
+wait -n || true   # one of the two processes has exited
+stop_all
+exit 1
+EOF
+chmod 755 "$INSTALL_DIR/start.sh"
+
+# ------------------------------------------------------------------------------
+# Мастер настройки (работает и при запуске через curl | bash)
+# ------------------------------------------------------------------------------
+has_tty() { [ -t 0 ] || { : </dev/tty; } 2>/dev/null; }
+
+ask() {  # ask "Вопрос" "значение по умолчанию" [secret]
+  local prompt="$1" default="$2" secret="${3:-}" answer="" src=/dev/stdin
+  [ -t 0 ] || src=/dev/tty
+  if has_tty; then
+    if [ -n "$secret" ]; then
+      read -r -s -p "$prompt" answer < "$src" || true
+      echo >&2
+    else
+      read -r -p "$prompt" answer < "$src" || true
+    fi
+  fi
+  printf '%s' "${answer:-$default}"
+}
+
+ask_port() {  # ask_port "Вопрос" default
+  local value
+  value=$(ask "$1" "$2")
+  case "$value" in
+    ''|*[!0-9]*) warn "«$value» — не номер порта, используется $2" ; printf '%s' "$2" ;;
+    *) printf '%s' "$value" ;;
+  esac
+}
+
+cfg_get() {  # cfg_get key default — значение из существующего bridge_config.json
+  "$INSTALL_DIR/venv/bin/python3" - "$CONFIG" "$1" "$2" << 'PY'
+import json, sys
+try:
+    with open(sys.argv[1], encoding="utf-8-sig") as fh:
+        value = json.load(fh).get(sys.argv[2])
+except Exception:
+    value = None
+print(sys.argv[3] if value in (None, "") else value, end="")
+PY
+}
+
 echo ""
 echo -e "${CYAN}================================================================${NC}"
 echo -e "${GREEN}  ⚙️  Настройка подключения к серверу TeamSpeak                  ${NC}"
 echo -e "${CYAN}================================================================${NC}"
-
-# Определение существующих значений для быстрого обновления без сброса
-DEF_ADDR="127.0.0.1"
-DEF_VPORT="9987"
-DEF_QPORT="10011"
-DEF_QPW=""
-DEF_TOKEN=""
-
-if [ -f /opt/ts3audiobot/bridge_config.json ]; then
-  DEF_ADDR=$(grep -o '"host": "[^"]*"' /opt/ts3audiobot/bridge_config.json 2>/dev/null | cut -d'"' -f4 || echo "127.0.0.1")
-  DEF_QPORT=$(grep -o '"query_port": [0-9]*' /opt/ts3audiobot/bridge_config.json 2>/dev/null | awk '{print $2}' || echo "10011")
-  DEF_QPW=$(grep -o '"query_password": "[^"]*"' /opt/ts3audiobot/bridge_config.json 2>/dev/null | cut -d'"' -f4 || echo "")
-fi
-if [ -f /opt/ts3audiobot/yandex_token.txt ]; then
-  DEF_TOKEN=$(grep -v '^#' /opt/ts3audiobot/yandex_token.txt 2>/dev/null | tr -d '\r\n ' || true)
-fi
-
-echo -e "Если ваш TeamSpeak сервер расположен на этом же VPS — оставьте 127.0.0.1"
-echo -e "Если сервер на другом хосте — введите его внешний IP адрес или домен."
+echo "Если ваш TeamSpeak сервер расположен на этом же VPS — оставьте 127.0.0.1"
+echo "Если сервер на другом хосте — введите его внешний IP адрес или домен."
 echo ""
 
-prompt_input() {
-  local prompt_msg="$1"
-  local default_val="$2"
-  local user_val=""
-  if [ -t 0 ]; then
-    read -p "$prompt_msg" user_val
-  elif [ -e /dev/tty ]; then
-    read -p "$prompt_msg" user_val </dev/tty
-  else
-    user_val=""
-  fi
-  echo "${user_val:-$default_val}"
-}
+DEF_ADDR=$(cfg_get host 127.0.0.1)
+DEF_VPORT=$(cfg_get voice_port 9987)
+DEF_QPORT=$(cfg_get query_port 10011)
+DEF_QPW=$(cfg_get query_password "")
+DEF_TOKEN=""
+[ -f "$TOKEN_FILE" ] && DEF_TOKEN=$(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$TOKEN_FILE" | head -n 1 | tr -d '\r ' || true)
 
-TS_ADDRESS=$(prompt_input "Адрес TeamSpeak сервера [по умолчанию: $DEF_ADDR]: " "$DEF_ADDR")
-TS_VOICE_PORT=$(prompt_input "Голосовой порт TeamSpeak [по умолчанию: $DEF_VPORT]: " "$DEF_VPORT")
-TS_QUERY_PORT=$(prompt_input "Порт ServerQuery [по умолчанию: $DEF_QPORT]: " "$DEF_QPORT")
-
+TS_ADDRESS=$(ask "Адрес TeamSpeak сервера [$DEF_ADDR]: " "$DEF_ADDR")
+TS_VOICE_PORT=$(ask_port "Голосовой порт TeamSpeak [$DEF_VPORT]: " "$DEF_VPORT")
+echo "Порт ServerQuery: 10011 — обычный (TeamSpeak 3), 10022 — SSH (TeamSpeak 6)."
+TS_QUERY_PORT=$(ask_port "Порт ServerQuery [$DEF_QPORT]: " "$DEF_QPORT")
 echo ""
 echo -e "${YELLOW}Пароль Query-пользователя 'serveradmin':${NC}"
-echo -e "• Нужен шлюзу для приёма команд, создания временных ботов и защиты чата."
-TS_QUERY_PASSWORD=$(prompt_input "Пароль serveradmin [Enter если без изменений]: " "$DEF_QPW")
-
+echo "• Нужен шлюзу для приёма команд, создания временных ботов и защиты чата."
+PW_HINT="Enter — без изменений"; [ -n "$DEF_QPW" ] || PW_HINT="ввод скрыт"
+TS_QUERY_PASSWORD=$(ask "Пароль serveradmin [$PW_HINT]: " "$DEF_QPW" secret)
+[ -n "$TS_QUERY_PASSWORD" ] || warn "Пароль serveradmin не задан: шлюз не сможет подключиться (vibespeak config)."
 echo ""
-YM_TOKEN=$(prompt_input "Токен Яндекс.Музыки (для полных треков) [Enter если без изменений]: " "$DEF_TOKEN")
+TOKEN_HINT="Enter — пропустить"; [ -n "$DEF_TOKEN" ] && TOKEN_HINT="Enter — оставить текущий"
+YM_TOKEN=$(ask "Токен Яндекс.Музыки (для полных треков) [$TOKEN_HINT]: " "$DEF_TOKEN" secret)
 
-# Запись конфигураций
-sed -i "s/address = \".*\"/address = \"$TS_ADDRESS\"/g" /opt/ts3audiobot/bots/default/bot.toml
+# bridge_config.json пишем через Python: корректно экранирует любые символы пароля
+VS_HOST="$TS_ADDRESS" VS_VOICE_PORT="$TS_VOICE_PORT" VS_QUERY_PORT="$TS_QUERY_PORT" \
+VS_QUERY_PASSWORD="$TS_QUERY_PASSWORD" "$INSTALL_DIR/venv/bin/python3" - "$CONFIG" << 'PY'
+import json, os, sys
+path = sys.argv[1]
+try:
+    with open(path, encoding="utf-8-sig") as fh:
+        cfg = json.load(fh)
+except Exception:
+    cfg = {}
+cfg.update({
+    "host": os.environ["VS_HOST"],
+    "voice_port": int(os.environ["VS_VOICE_PORT"]),
+    "query_port": int(os.environ["VS_QUERY_PORT"]),
+    "query_user": cfg.get("query_user") or "serveradmin",
+    "query_password": os.environ["VS_QUERY_PASSWORD"],
+    "stream_port": cfg.get("stream_port") or 58925,
+})
+with open(path, "w", encoding="utf-8") as fh:
+    json.dump(cfg, fh, ensure_ascii=False, indent=2)
+    fh.write("\n")
+PY
 
-cat << EOF > /opt/ts3audiobot/bridge_config.json
-{
-  "host": "$TS_ADDRESS",
-  "voice_port": $TS_VOICE_PORT,
-  "query_port": $TS_QUERY_PORT,
-  "query_user": "serveradmin",
-  "query_password": "$TS_QUERY_PASSWORD",
-  "stream_port": 58925
-}
-EOF
+# Адрес сервера для основного бота (с портом, если он не стандартный)
+VOICE_ADDR="$TS_ADDRESS"
+case "$TS_ADDRESS" in *:*) VOICE_ADDR="[$TS_ADDRESS]" ;; esac
+[ "$TS_VOICE_PORT" = "9987" ] || VOICE_ADDR="$VOICE_ADDR:$TS_VOICE_PORT"
+VS_ADDR="$VOICE_ADDR" "$INSTALL_DIR/venv/bin/python3" - "$BOT_TOML" << 'PY'
+import os, re, sys
+path = sys.argv[1]
+with open(path, encoding="utf-8") as fh:
+    text = fh.read()
+address = os.environ["VS_ADDR"].replace('"', "")
+text = re.sub(r'(?m)^(\s*address\s*=\s*)"[^"]*"', lambda m: m.group(1) + '"' + address + '"', text, count=1)
+with open(path, "w", encoding="utf-8") as fh:
+    fh.write(text)
+PY
 
 if [ -n "$YM_TOKEN" ]; then
-  echo "$YM_TOKEN" > /opt/ts3audiobot/yandex_token.txt
+  printf '%s\n' "$YM_TOKEN" > "$TOKEN_FILE"
 fi
 
-chown -R ts3bot:ts3bot /opt/ts3audiobot
+chown -R ts3bot:ts3bot "$INSTALL_DIR"
+chmod 600 "$CONFIG"
+[ -f "$TOKEN_FILE" ] && chmod 600 "$TOKEN_FILE"
 
-# Утилита быстрого управления vibespeak
-cat << 'EOF' > /usr/local/bin/vibespeak
+# ------------------------------------------------------------------------------
+# Утилита управления vibespeak
+# ------------------------------------------------------------------------------
+cat > /usr/local/bin/vibespeak << 'EOF'
 #!/usr/bin/env bash
-case "$1" in
-  status)
-    systemctl status ts3audiobot
-    ;;
-  restart)
-    systemctl restart ts3audiobot
-    echo "Бот VibeSpeak перезапущен."
-    ;;
-  stop)
-    systemctl stop ts3audiobot
-    echo "Бот VibeSpeak остановлен."
-    ;;
-  start)
-    systemctl start ts3audiobot
-    echo "Бот VibeSpeak запущен."
-    ;;
-  logs)
-    journalctl -u ts3audiobot -f
-    ;;
+SERVICE=ts3audiobot
+DIR=/opt/ts3audiobot
+[ "$(id -u)" -eq 0 ] || exec sudo "$0" "$@"
+EDITOR_BIN="${EDITOR:-nano}"
+command -v "$EDITOR_BIN" >/dev/null 2>&1 || EDITOR_BIN="vi"
+
+case "${1:-}" in
+  status)  systemctl status "$SERVICE" --no-pager ;;
+  start)   systemctl start "$SERVICE" && echo "Бот VibeSpeak запущен." ;;
+  stop)    systemctl stop "$SERVICE" && echo "Бот VibeSpeak остановлен." ;;
+  restart) systemctl restart "$SERVICE" && echo "Бот VibeSpeak перезапущен." ;;
+  logs)    journalctl -u "$SERVICE" -f -n 100 ;;
   token)
-    nano /opt/ts3audiobot/yandex_token.txt
-    systemctl restart ts3audiobot
+    "$EDITOR_BIN" "$DIR/yandex_token.txt"
+    [ -f "$DIR/yandex_token.txt" ] && chown ts3bot:ts3bot "$DIR/yandex_token.txt" && chmod 600 "$DIR/yandex_token.txt"
+    systemctl restart "$SERVICE" && echo "Бот VibeSpeak перезапущен с новым токеном."
     ;;
   config)
-    nano /opt/ts3audiobot/bridge_config.json
-    systemctl restart ts3audiobot
+    "$EDITOR_BIN" "$DIR/bridge_config.json"
+    systemctl restart "$SERVICE" && echo "Бот VibeSpeak перезапущен с новыми настройками."
+    ;;
+  update)
+    bash -c "$(curl -fsSL https://raw.githubusercontent.com/Roskud/teamspeak6-music-bot/main/debian-vps/install.sh)"
     ;;
   *)
     echo "Команды управления VibeSpeak:"
     echo "  vibespeak status   — статус бота"
-    echo "  vibespeak logs     — просмотр логов в реальном времени"
-    echo "  vibespeak restart  — перезапуск бота"
-    echo "  vibespeak token    — редактировать токен Яндекс.Музыки"
-    echo "  vibespeak config   — редактировать IP и пароль сервера"
+    echo "  vibespeak logs     — логи в реальном времени (Ctrl+C — выход)"
+    echo "  vibespeak start    — запустить бота"
+    echo "  vibespeak stop     — остановить бота"
+    echo "  vibespeak restart  — перезапустить бота"
+    echo "  vibespeak token    — изменить токен Яндекс.Музыки"
+    echo "  vibespeak config   — изменить адрес сервера и пароль serveradmin"
+    echo "  vibespeak update   — обновить VibeSpeak (настройки сохраняются)"
     ;;
 esac
 EOF
-chmod +x /usr/local/bin/vibespeak
+chmod 755 /usr/local/bin/vibespeak
 
-echo -e "${YELLOW}[6/6] Настройка и запуск службы systemd...${NC}"
-cp "$SCRIPT_DIR/ts3audiobot.service" /etc/systemd/system/ts3audiobot.service
+# ------------------------------------------------------------------------------
+step "[6/6] Служба systemd..."
+install -m 644 "$REPO_DIR/debian-vps/ts3audiobot.service" /etc/systemd/system/ts3audiobot.service
 systemctl daemon-reload
-systemctl enable ts3audiobot
+systemctl enable ts3audiobot >/dev/null 2>&1
 systemctl restart ts3audiobot
+sleep 3
+systemctl is-active --quiet ts3audiobot || warn "Служба ts3audiobot не запустилась: смотрите vibespeak logs"
 
 echo ""
 echo -e "${GREEN}================================================================${NC}"
 echo -e "${GREEN}  🎉 Установка VibeSpeak успешно завершена!                     ${NC}"
-echo -e "${GREEN}  Бот запущен и подключен к серверу: $TS_ADDRESS                 ${NC}"
+echo -e "${GREEN}  Бот запущен и подключается к серверу: $TS_ADDRESS${NC}"
 echo -e "${GREEN}================================================================${NC}"
 echo -e "Удобные команды на сервере (работают из любой папки):"
 echo -e "  Статус бота:       ${CYAN}vibespeak status${NC}"
@@ -282,9 +360,16 @@ echo -e "  Живые логи:        ${CYAN}vibespeak logs${NC}"
 echo -e "  Перезапуск:        ${CYAN}vibespeak restart${NC}"
 echo -e "  Смена токена:      ${CYAN}vibespeak token${NC}"
 echo -e "  Смена IP/пароля:   ${CYAN}vibespeak config${NC}"
+echo -e "  Обновление:        ${CYAN}vibespeak update${NC}"
 echo ""
-
-if [ "$CLEANUP_REPO" = true ]; then
-  rm -rf "$TMP_REPO" 2>/dev/null || true
-fi
-
+echo -e "Веб-интерфейс TS3AudioBot доступен только с этого сервера. С вашего компьютера:"
+echo -e "  ${CYAN}ssh -L 58913:localhost:58913 root@<IP_VPS>${NC}  →  http://localhost:58913"
+case "$TS_ADDRESS" in
+  127.0.0.1|localhost|::1) ;;
+  *)
+    echo ""
+    warn "Сервер TeamSpeak на другом хосте: добавьте IP этого VPS в query_ip_allowlist.txt" \
+         "(query_ip_whitelist.txt в старых версиях) на сервере TeamSpeak, иначе защита от флуда" \
+         "ServerQuery может временно заблокировать шлюз."
+    ;;
+esac

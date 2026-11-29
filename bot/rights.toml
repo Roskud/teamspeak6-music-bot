@@ -1,18 +1,20 @@
 # Rights declaration file
 # For more information about syntax and structure see here:
 # https://github.com/Splamy/TS3AudioBot/wiki/Rights
+#
+# VibeSpeak: all user commands are handled by ym_bridge.py, which controls TS3AudioBot
+# through its Web API from 127.0.0.1. TS3AudioBot itself must not answer chat commands.
+#
+# Never add a rule like  isapi = true  "+" = "*" : it gives full admin rights to every
+# anonymous Web API request, from any address that can reach port 58913.
 
-
-# Admin rule for localhost (WebAPI used by ym_bridge.py)
+# Admin rule for localhost (Web API used by ym_bridge.py, web interface via SSH tunnel).
+# "::ffff:127.0.0.1" is how IPv4 localhost looks when the Web API listens on all addresses.
 [[rule]]
 	ip = [ "127.0.0.1", "::1", "::ffff:127.0.0.1" ]
 	"+" = "*"
 
-[[rule]]
-	isapi = true
-	"+" = "*"
-
-# Admin rule for ServerQuery client
+# Admin rule for the ServerQuery login "serveradmin"
 [[rule]]
 	useruid = [ "serveradmin" ]
 	"+" = "*"
@@ -22,4 +24,3 @@
 [[rule]]
 	visibility = [ "Channel", "Server", "Private" ]
 	"-" = "*"
-

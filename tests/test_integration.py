@@ -1,0 +1,301 @@
+"""End-to-end tests: the real bridge against fake TeamSpeak, TS3AudioBot and Yandex Music."""
+import os
+import shutil
+import socket
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest import mock
+
+TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(TESTS_DIR), "bot"))
+sys.path.insert(0, TESTS_DIR)
+
+import ym_bridge as yb  # noqa: E402
+from fakes import FakeAudioBot, FakeTeamSpeak, FakeTrack, FakeYandex  # noqa: E402
+
+FAST_TIMINGS = {
+    "START_GRACE": 0.8,
+    "SYNC_INTERVAL": 1.0,
+    "AUTO_LEAVE_SECONDS": 1.0,
+    "BOT_CONNECT_TIMEOUT": 5.0,
+}
+
+
+def free_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def wait_for(predicate, timeout=8.0, interval=0.05):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        result = predicate()
+        if result:
+            return result
+        time.sleep(interval)
+    return predicate()
+
+
+class BridgeTestCase(unittest.TestCase):
+    fragment = False
+
+    def setUp(self):
+        self.patches = [mock.patch.object(yb, name, value) for name, value in FAST_TIMINGS.items()]
+        for patch in self.patches:
+            patch.start()
+        self.log_dir = tempfile.mkdtemp()
+        self.ts = FakeTeamSpeak(fragment=self.fragment)
+        self.ab = FakeAudioBot(self.ts, self.log_dir)
+        self.ym = FakeYandex()
+        for i in range(1, 6):
+            self.ym.add(FakeTrack(i, f"Song {i}", artist=f"Artist {i}"))
+        self.alice = self.ts.add_client("Alice", 1)
+        cfg = {
+            "host": "127.0.0.1", "query_port": self.ts.port, "query_protocol": "raw", "server_id": 1,
+            "user": "serveradmin", "password": "secret", "voice_address": "127.0.0.1:9987",
+            "stream_port": free_port(), "api_url": f"http://127.0.0.1:{self.ab.port}/api",
+            "max_temp_bots": 3, "log_dirs": [self.log_dir],
+        }
+        self.bridge = yb.TS3Bridge(cfg)
+        self.bridge.ym_client = self.ym
+        threading.Thread(target=self.bridge.run, daemon=True).start()
+        self.assertTrue(wait_for(lambda: self.bridge.event_conn is not None and self.bridge.bots[0].cid == 1),
+                        "bridge did not connect")
+
+    def tearDown(self):
+        self.bridge.stop()
+        self.ab.stop()
+        self.ts.stop()
+        for patch in self.patches:
+            patch.stop()
+        shutil.rmtree(self.log_dir, ignore_errors=True)
+
+    # helpers
+    def texts(self, cid):
+        return self.ts.channel_texts(cid)
+
+    def wait_text(self, cid, fragment, timeout=8.0):
+        return wait_for(lambda: [t for t in self.texts(cid) if fragment in t], timeout)
+
+    def temp_bot_id(self, cid):
+        return wait_for(lambda: next((b.bot_id for b in list(self.bridge.bots.values())
+                                      if not b.is_main and b.cid == cid), None))
+
+
+class PlaybackTest(BridgeTestCase):
+    def test_play_replies_once_and_streams_through_redirect(self):
+        self.ts.say(self.alice, "!play Song 1")
+        self.assertTrue(self.wait_text(1, "▶ Играет Яндекс.Музыка: Artist 1 — Song 1 [02:00]"))
+        plays = self.ab.plays(0)
+        self.assertEqual(len(plays), 1)
+        self.assertTrue(plays[0].startswith(f"http://127.0.0.1:{self.bridge.stream_port}/stream/0/"))
+        self.assertTrue(wait_for(lambda: self.ab.redirects))
+        self.assertEqual(self.ab.redirects[0], (0, "https://cdn.example/1/320.mp3"))
+        self.assertEqual(self.ab.bots[0]["avatar"], "https://avatars.example/1/400x400")
+        time.sleep(1.0)  # the TS3AudioBot log line for the same message must not cause a 2nd run
+        self.assertEqual(len(self.ab.plays(0)), 1)
+        self.assertEqual(len([t for t in self.texts(1) if "Играет" in t]), 1)
+        self.assertEqual(self.ts.private_texts(self.alice), [])
+
+    def test_queue_advances_and_finishes(self):
+        self.ts.say(self.alice, "!play Song 1")
+        self.assertTrue(self.wait_text(1, "Song 1"))
+        self.ts.say(self.alice, "!play Song 2")
+        self.assertTrue(self.wait_text(1, "➕ Добавлено в очередь (#1): Artist 2 — Song 2"))
+        self.assertTrue(self.wait_text(1, "▶ Играет Яндекс.Музыка: Artist 2 — Song 2", timeout=10))
+        self.assertTrue(self.wait_text(1, "⏹️ Очередь треков завершена.", timeout=10))
+        self.assertEqual(len(self.ab.plays(0)), 2)
+        self.assertIsNone(self.bridge.bots[0].current_item)
+
+    def test_album_reports_once_and_reuses_avatar(self):
+        album = [FakeTrack(10 + i, f"Album track {i}") for i in range(3)]
+        for track in album:
+            track.cover_uri = "avatars.example/album/%%"
+            self.ym.add(track)
+        self.ym.albums["77"] = ("Best Of", album)
+        self.ts.say(self.alice, "!play https://music.yandex.ru/album/77")
+        msg = self.wait_text(1, "▶ Играет Яндекс.Музыка: Artist — Album track 0")
+        self.assertTrue(msg)
+        self.assertIn("В очереди ещё 2 трек(ов) (альбом \"Best Of\")", msg[0])
+        self.assertTrue(wait_for(lambda: len(self.ab.plays(0)) == 2, timeout=10))
+        avatar_sets = [w for w in self.ab.words(0) if w[:3] == ["bot", "avatar", "set"]]
+        self.assertEqual(len(avatar_sets), 1)  # same cover: uploaded once
+
+    def test_api_outage_does_not_skip_tracks(self):
+        self.ts.say(self.alice, "!play Song 1")
+        self.assertTrue(self.wait_text(1, "Song 1"))
+        self.ts.say(self.alice, "!play Song 2")
+        self.assertTrue(self.wait_text(1, "Добавлено в очередь"))
+        self.ab.song_delay = 3.0  # every /song call now times out on the bridge side
+        time.sleep(4.0)           # the fake track (2 s) has ended meanwhile
+        self.assertEqual(len(self.ab.plays(0)), 1)
+        self.ab.song_delay = 0.0
+        self.assertTrue(wait_for(lambda: len(self.ab.plays(0)) == 2, timeout=10))
+
+    def test_unplayable_tracks_are_skipped_with_one_message(self):
+        self.ym.add(FakeTrack(20, "Broken", broken=True))
+        self.ym.albums["5"] = ("Mixed", [self.ym.catalog["20"], self.ym.catalog["3"]])
+        self.ts.say(self.alice, "!play music.yandex.ru/album/5")
+        self.assertTrue(self.wait_text(1, "▶ Играет Яндекс.Музыка: Artist 3 — Song 3"))
+        self.assertTrue(self.wait_text(1, "⚠️ Пропущено недоступных треков: 1."))
+
+    def test_skip_loop_stop(self):
+        self.ts.say(self.alice, "!play Song 1")
+        self.assertTrue(self.wait_text(1, "Song 1"))
+        self.ts.say(self.alice, "!play Song 2")
+        self.assertTrue(self.wait_text(1, "Добавлено в очередь"))
+        self.ts.say(self.alice, "!loop")
+        self.assertTrue(self.wait_text(1, "🔁 Зацикливание включено"))
+        self.ts.say(self.alice, "!skip")
+        self.assertTrue(self.wait_text(1, "⏭️ Пропуск трека. Следующий: Artist 2 — Song 2"))
+        self.assertFalse(self.bridge.bots[0].is_looping)
+        self.ts.say(self.alice, "!stop")
+        self.assertTrue(self.wait_text(1, "⏹️ Воспроизведение остановлено"))
+        self.assertEqual(self.ab.words(0)[-1], ["bot", "avatar", "clear"])
+
+    def test_help_fits_message_limit(self):
+        # The fake server rejects messages over 1024 escaped bytes (error 1541), like TeamSpeak 3.
+        self.ts.say(self.alice, "!help")
+        self.assertTrue(self.wait_text(1, "В чате канала"))
+        received = "\n".join(self.texts(1))
+        self.assertGreater(len(self.texts(1)), 1)
+        for line in yb.COMMANDS_HELP_TEXT.split("\n"):
+            self.assertIn(line, received)
+
+    def test_unknown_commands_are_silent(self):
+        bob = self.ts.add_client("Bob", 7)
+        self.assertTrue(wait_for(lambda: 7 in self.bridge.chan_listeners))
+        self.ts.say(bob, "!foo bar")
+        self.ts.say(bob, "/")
+        time.sleep(1.0)
+        self.assertEqual(self.texts(7), [])
+        self.ts.say(bob, "!queue")
+        self.assertTrue(self.wait_text(7, "ℹ️ В вашем канале сейчас нет музыкального бота."))
+
+
+class MultiBotTest(BridgeTestCase):
+    def summon(self, nick="Bob", cid=5):
+        user = self.ts.add_client(nick, cid)
+        self.assertTrue(wait_for(lambda: cid in self.bridge.chan_listeners), "no listener")
+        self.ts.say(user, "!play Song 3")
+        self.assertTrue(self.wait_text(cid, "▶ Играет Яндекс.Музыка: Artist 3 — Song 3"))
+        return user, self.temp_bot_id(cid)
+
+    def test_auto_summon_in_other_channel(self):
+        _bob, bot_id = self.summon()
+        self.assertEqual(bot_id, 1)
+        bot = self.bridge.bots[bot_id]
+        self.assertEqual(self.ts.nick(bot.clid), "🎵 VibeSpeak #2")
+        self.assertEqual(self.ts.clients[bot.clid]["cid"], 5)
+        self.assertEqual(len(self.ab.plays(1)), 1)
+        self.assertEqual(self.ab.words(None)[0], ["bot", "connect", "to", "127.0.0.1:9987"])
+        silenced = {perm for dbid, perm, _v in self.ts.perm_log if dbid == bot.cldbid}
+        self.assertEqual(silenced, {"b_client_channel_textmessage_send", "b_client_server_textmessage_send",
+                                    "i_client_private_textmessage_power"})
+        self.assertEqual(self.texts(1), [])  # nothing leaked into the default channel
+
+    def test_kicked_temp_bot_is_cleaned_up(self):
+        _bob, bot_id = self.summon()
+        bot_clid = self.bridge.bots[bot_id].clid
+        self.ts.move_client(bot_clid, 1, reasonid=4)  # channel kick
+        self.assertTrue(wait_for(lambda: bot_id not in self.bridge.bots))
+        self.assertTrue(wait_for(lambda: ["bot", "disconnect"] in self.ab.words(bot_id)))
+
+    def test_drag_to_other_channel_rebinds(self):
+        bob, bot_id = self.summon()
+        carol = self.ts.add_client("Carol", 7)
+        self.assertTrue(wait_for(lambda: 7 in self.bridge.chan_listeners))
+        self.ts.move_client(self.bridge.bots[bot_id].clid, 7, reasonid=1, invoker=carol)
+        self.assertTrue(wait_for(lambda: self.bridge.bots[bot_id].cid == 7))
+        self.ts.say(carol, "!song")
+        self.assertTrue(self.wait_text(7, "🎵 Сейчас играет: Artist 3 — Song 3"))
+        self.assertIn(bot_id, self.bridge.bots)
+
+    def test_auto_leave_when_channel_is_empty(self):
+        bob, bot_id = self.summon()
+        self.ts.remove_client(bob)
+        self.assertTrue(wait_for(lambda: bot_id not in self.bridge.bots, timeout=6))
+        self.assertTrue(wait_for(lambda: 5 not in self.bridge.chan_listeners, timeout=6))
+
+    def test_bot_list_and_remove(self):
+        bob, bot_id = self.summon()
+        self.ts.say(bob, "!bot list")
+        listing = self.wait_text(5, "🤖 АКТИВНЫЕ БОТЫ VIBESPEAK:")
+        self.assertIn("Канал #5 «Channel 5»", listing[0])
+        self.assertIn("[🎵 VibeSpeak] (Основной) — Канал #1", listing[0])
+        self.ts.say(bob, "!bot remove")
+        self.assertTrue(self.wait_text(5, "👋 Временный бот 🎵 VibeSpeak #2 покидает канал."))
+        self.assertTrue(wait_for(lambda: bot_id not in self.bridge.bots))
+
+    def test_two_channels_get_separate_bots(self):
+        self.summon("Bob", 5)
+        _carol, second = self.summon("Carol", 7)
+        self.assertEqual(self.ts.nick(self.bridge.bots[second].clid), "🎵 VibeSpeak #3")
+
+
+class PrivateMessageTest(BridgeTestCase):
+    def test_private_message_to_bot_via_log(self):
+        main_clid = self.ab.bots[0]["clid"]
+        self.ts.say(self.alice, "!queue", targetmode=1, target=main_clid)
+        reply = wait_for(lambda: self.ts.private_texts(self.alice))
+        self.assertEqual(reply, ["Очередь воспроизведения пуста. Добавьте трек: !play <название>"])
+        self.assertEqual(self.texts(1), [])
+        sender = next(nick for target, nick, _t in self.ts.private_log if target == self.alice)
+        self.assertEqual(sender, "YandexBridge")  # the user can answer in the same private chat
+
+    def test_private_message_to_bridge(self):
+        bridge_clid = self.bridge.event_conn.clid
+        self.ts.say(self.alice, "/song", targetmode=1, target=bridge_clid)
+        self.assertTrue(wait_for(lambda: self.ts.private_texts(self.alice)))
+        self.assertIn("Сейчас ничего не играет", self.ts.private_texts(self.alice)[0])
+
+    def test_server_chat_command_runs_once(self):
+        self.ts.say(self.alice, "!loop", targetmode=3)
+        self.assertTrue(self.wait_text(1, "🔁 Зацикливание включено"))
+        time.sleep(1.0)
+        self.assertEqual(len([t for t in self.texts(1) if "Зацикливание" in t]), 1)
+        self.assertEqual(self.ts.private_texts(self.alice), [])
+
+
+class ConnectionTest(unittest.TestCase):
+    def setUp(self):
+        self.ts = FakeTeamSpeak(fragment=True)
+
+    def tearDown(self):
+        self.ts.stop()
+
+    def client(self, password="secret"):
+        return yb.TS3QueryClient("127.0.0.1", self.ts.port, "serveradmin", password, protocol="raw")
+
+    def test_utf8_split_across_packets(self):
+        self.ts.add_client("🎵 VibeSpeak — Кино", 5)
+        client = self.client()
+        reply = client.execute("clientlist")
+        self.assertIn("🎵 VibeSpeak — Кино", [e["client_nickname"] for e in reply.entries()])
+        client.close()
+
+    def test_wrong_password_is_reported_not_retried(self):
+        client = self.client("wrong")
+        self.assertIsNone(client.execute("clientlist"))
+        logins = [line for _clid, line in self.ts.command_log if line.startswith("login")]
+        self.assertEqual(len(logins), 1)
+
+    def test_channel_message_after_reconnect(self):
+        client = self.client()
+        self.assertTrue(client.send_channel_text(7, "first"))
+        for session in list(self.ts.sessions):  # the server drops the connection
+            session.close()
+        time.sleep(0.2)
+        # a new session starts in the default channel: it has to move to channel 7 again
+        self.assertTrue(client.send_channel_text(7, "second"))
+        self.assertEqual(self.ts.channel_texts(7), ["first", "second"])
+        self.assertEqual(self.ts.channel_texts(1), [])
+        client.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
