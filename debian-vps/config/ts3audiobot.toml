@@ -144,12 +144,12 @@ youtube_api_key = ""
 
 [tools]
 #Path to the youtube-dl binary or local git repository.
-youtube-dl = { path = "disable_ytdl.sh" }
+youtube-dl = { path = "/opt/ts3audiobot/disable_ytdl.sh" }
 
 #The path to ffmpeg.
 [tools.ffmpeg]
-path = "ffmpeg"
-
+#ffmpeg wrapper created by install.sh (adds auto-reconnect for HTTP streams)
+path = "/opt/ts3audiobot/ffmpeg_opt.sh"
 
 [rights]
 #Path to the permission file. The file will be generated if it doesn't exist.
@@ -163,7 +163,11 @@ path = "plugins"
 
 [web]
 #An array of all urls the web api should be possible to be accessed with.
-hosts = ["*"]
+#VibeSpeak: "localhost" keeps the Web API and the web interface reachable only from this machine
+#(ym_bridge.py talks to it on 127.0.0.1). From another PC use an SSH tunnel:
+#  ssh -L 58913:localhost:58913 user@server   ->   http://localhost:58913
+#Do not set "*" unless you also restrict access (see rights.toml).
+hosts = ["localhost"]
 #The port for the web server.
 port = 58913
 
