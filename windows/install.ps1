@@ -38,9 +38,12 @@ $Downloads = @{
     GetPip    = 'https://bootstrap.pypa.io/get-pip.py'
     AudioBot  = 'https://github.com/Splamy/TS3AudioBot/releases/download/0.12.0/TS3AudioBot_win_x64.zip'
     Nightly   = 'https://splamy.de/api/nightly/projects/ts3ab/develop_win_x64/download'
+    # libopus.dll из репозитория TS3AudioBot (выпуск 0.12.0): в архиве nightly для Windows её нет
+    Libopus   = 'https://raw.githubusercontent.com/Splamy/TS3AudioBot/0.12.0/TS3AudioBot/lib/x64/libopus.dll'
     Ffmpeg    = 'https://github.com/GyanD/codexffmpeg/releases/download/7.1.1/ffmpeg-7.1.1-essentials_build.zip'
     Ts3Server = 'https://files.teamspeak-services.com/releases/server/3.13.7/teamspeak3-server_win64-3.13.7.zip'
 }
+$LibopusSha256 = '2B0BE61FA2E7011CE452FD75544492ECDF573D52E6984932CBDA6189507B2E66'
 
 function Stop-Install([string]$Text) {
     Write-Host "[Ошибка] $Text" -ForegroundColor Red
@@ -139,6 +142,7 @@ function Install-AudioBot {
     if (@('stable', 'nightly') -notcontains $build) { Stop-Install "-AudioBot: ожидается stable или nightly, получено «$build»." }
     if ((Test-Path (Join-Path $BotDir 'TS3AudioBot.exe')) -and $installed -eq $build) {
         Write-Host "TS3AudioBot ($build) уже установлен."
+        if ($build -eq 'nightly') { Install-Libopus }
         return
     }
     Write-Step "TS3AudioBot ($build)..."
@@ -148,11 +152,31 @@ function Install-AudioBot {
     Get-ChildItem -Path $BotDir -File | Where-Object {
         $_.Name -like 'TS3AudioBot*' -or $_.Extension -eq '.dll' -or ($_.Extension -eq '.json' -and $_.Name -ne 'bridge_config.json')
     } | Remove-Item -Force
-    $web = Join-Path $BotDir 'WebInterface'
-    if (Test-Path $web) { Remove-Item $web -Recurse -Force }
+    foreach ($folder in 'WebInterface', 'lib') {
+        $path = Join-Path $BotDir $folder
+        if (Test-Path $path) { Remove-Item $path -Recurse -Force }
+    }
     Expand-Archive -Path $zip -DestinationPath $BotDir -Force
     Remove-Item $zip -Force
+    if ($build -eq 'nightly') { Install-Libopus }
     Write-TextFile $AudioBotMarker $build
+}
+
+function Install-Libopus {
+    # Сборка stable содержит libopus внутри TS3AudioBot.exe, nightly ищет bot\lib\x64\libopus.dll:
+    # без неё TS3AudioBot завершается сразу после запуска («Couldn't find libopus»)
+    $dll = Join-Path $BotDir 'lib\x64\libopus.dll'
+    if (Test-Path $dll) { return }
+    Write-Step 'libopus (кодек Opus для TS3AudioBot nightly)...'
+    New-Item -ItemType Directory -Force -Path (Split-Path $dll) | Out-Null
+    $download = "$dll.download"
+    Get-File $Downloads.Libopus $download
+    $hash = (Get-FileHash -Path $download -Algorithm SHA256).Hash
+    if ($hash -ne $LibopusSha256) {
+        Remove-Item $download -Force
+        Stop-Install "libopus.dll: неверная контрольная сумма ($hash)."
+    }
+    Move-Item -Path $download -Destination $dll -Force
 }
 
 function Install-Ffmpeg {
