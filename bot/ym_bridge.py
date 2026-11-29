@@ -331,7 +331,7 @@ def clean_ssh_line(line, sent=()):
 class SSHSocket:
     """Socket-like wrapper around a paramiko shell channel (SSH ServerQuery)."""
 
-    def __init__(self, host, port, user, password, timeout=6.0):
+    def __init__(self, host, port, user, password, timeout=6.0, pty=False):
         if paramiko is None:
             raise QueryError("SSH ServerQuery needs paramiko: pip install paramiko")
         self.client = paramiko.SSHClient()
@@ -346,10 +346,18 @@ class SSHSocket:
         except paramiko.SSHException as exc:
             self.client.close()
             raise QueryError(f"SSH error: {exc}") from exc
-        # TeamSpeak 6 runs a line editor on the SSH shell: it prints a prompt and echoes commands with
-        # terminal control sequences (QueryConnection cleans them up). A very wide terminal keeps the
-        # echo of long commands on one line.
-        self.channel = self.client.invoke_shell(width=SSH_TERMINAL_WIDTH, height=24)
+        try:
+            if pty:
+                # With a pseudo-terminal TeamSpeak 6 runs a line editor: a prompt and the echo of every
+                # command with terminal control sequences (QueryConnection removes them). A very wide
+                # terminal keeps the echo of long commands on one line.
+                self.channel = self.client.invoke_shell(width=SSH_TERMINAL_WIDTH, height=24)
+            else:  # plain ServerQuery protocol, as on the raw port
+                self.channel = self.client.get_transport().open_session()
+                self.channel.invoke_shell()
+        except Exception as exc:
+            self.client.close()
+            raise QueryError(f"SSH shell: {exc}") from exc
         self.channel.settimeout(timeout)
 
     def sendall(self, data):
@@ -395,16 +403,41 @@ class QueryConnection:
         self._send_lock = threading.Lock()
         self._sent = collections.deque(maxlen=16)  # SSH: recent commands, to recognise their echo
 
+    _ssh_needs_pty = {}  # (host, port) -> True when a server refused the shell without a pseudo-terminal
+
+    def _connect(self):
+        self._buf = b""
+        if self.protocol != "ssh":
+            self.sock = socket.create_connection((self.host, self.port), timeout=self.timeout)
+            self._read_greeting()
+            return
+        key = (self.host, self.port)
+        for pty in ((True,) if QueryConnection._ssh_needs_pty.get(key) else (False, True)):
+            self._buf = b""
+            try:
+                self.sock = SSHSocket(self.host, self.port, self.user, self.password, timeout=self.timeout, pty=pty)
+            except QueryError as exc:
+                if pty or not str(exc).startswith("SSH shell"):
+                    raise
+                continue
+            try:
+                self._read_greeting()
+                QueryConnection._ssh_needs_pty[key] = pty
+                return
+            except (QueryAuthError, QueryTimeout):
+                raise
+            except (QueryError, socket.timeout, OSError):
+                self.close()
+                if pty:
+                    raise
+                print(f"[TS3] SSH {self.host}:{self.port}: no greeting without a terminal, retrying with one")
+        raise QueryError("SSH shell closed by the server")
+
     def open(self, nickname):
         """Connect, log in, select the virtual server, set the nickname, read own ids."""
         self.close()
-        self._buf = b""
-        if self.protocol == "ssh":
-            self.sock = SSHSocket(self.host, self.port, self.user, self.password, timeout=self.timeout)
-        else:
-            self.sock = socket.create_connection((self.host, self.port), timeout=self.timeout)
         try:
-            self._read_greeting()
+            self._connect()
             if self.protocol != "ssh" and self.password:
                 reply = self.request(f"login {ts3_escape(self.user)} {ts3_escape(self.password)}")
                 if not reply.ok:
@@ -2431,17 +2464,23 @@ def query_server_version(cfg):
         return EXIT_REJECTED, "ServerQuery: пароль serveradmin не задан"
     conn = QueryConnection(cfg["host"], cfg["query_port"], cfg["user"], cfg["password"],
                            protocol=cfg["query_protocol"], server_id=cfg["server_id"], timeout=8.0)
-    try:
-        conn.open("VibeSpeakCheck")
-        info = next((e for e in conn.request("version").entries() if "version" in e), {})
-        return EXIT_OK, {"version": info.get("version", "?"), "platform": info.get("platform", ""),
-                         "protocol": conn.protocol}
-    except QueryAuthError as exc:
-        return EXIT_REJECTED, f"ServerQuery {address}: вход отклонён — {exc}"
-    except Exception as exc:
-        return EXIT_UNREACHABLE, f"ServerQuery {address}: нет соединения ({conn.protocol}) — {exc or type(exc).__name__}"
-    finally:
-        conn.close()
+    for attempt in range(2):  # one retry: a busy server sometimes drops a fresh session
+        try:
+            conn.open("VibeSpeakCheck")
+            info = next((e for e in conn.request("version").entries() if "version" in e), {})
+            return EXIT_OK, {"version": info.get("version", "?"), "platform": info.get("platform", ""),
+                             "protocol": conn.protocol}
+        except QueryAuthError as exc:
+            return EXIT_REJECTED, f"ServerQuery {address}: вход отклонён — {exc}"
+        except (ConnectionRefusedError, socket.gaierror) as exc:
+            return EXIT_UNREACHABLE, f"ServerQuery {address}: нет соединения ({conn.protocol}) — {exc}"
+        except Exception as exc:
+            if attempt:
+                return EXIT_UNREACHABLE, (f"ServerQuery {address}: нет соединения ({conn.protocol}) — "
+                                          f"{exc or type(exc).__name__}")
+            time.sleep(2)
+        finally:
+            conn.close()
 
 
 def check_query(cfg):

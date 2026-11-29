@@ -24,9 +24,10 @@ jobs:
           tar -xjf ts3.tar.bz2
           cd teamspeak3-server_linux_amd64
           touch .ts3server_license_accepted
-          nohup ./ts3server license_accepted=1 serveradmin_password=e2e-Secret > "$GITHUB_WORKSPACE/ts3server.log" 2>&1 &
-          for i in $(seq 1 30); do nc -z 127.0.0.1 10011 && break; sleep 1; done
-          nc -z 127.0.0.1 10011
+          nohup ./ts3server license_accepted=1 serveradmin_password=e2e-Secret query_protocols=raw,ssh \
+            > "$GITHUB_WORKSPACE/ts3server.log" 2>&1 &
+          for i in $(seq 1 30); do nc -z 127.0.0.1 10011 && nc -z 127.0.0.1 10022 && break; sleep 1; done
+          nc -z 127.0.0.1 10011 && nc -z 127.0.0.1 10022
 
       - name: Query chat probe (baseline for TeamSpeak 6)
         if: matrix.audiobot == 'stable'
@@ -43,6 +44,11 @@ jobs:
       - name: Live chat checks
         timeout-minutes: 5
         run: sudo /opt/ts3audiobot/venv/bin/python3 tests/e2e_live.py --password e2e-Secret
+
+      - name: Live chat checks, test user on SSH ServerQuery (TeamSpeak 3 on 10022)
+        if: matrix.audiobot == 'stable'
+        timeout-minutes: 5
+        run: sudo /opt/ts3audiobot/venv/bin/python3 tests/e2e_live.py --port 10022 --password e2e-Secret
 
       - name: Service stops cleanly
         run: |
