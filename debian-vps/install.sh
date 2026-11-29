@@ -14,6 +14,8 @@
 #   VIBESPEAK_QUERY_PASSWORD=... пароль serveradmin
 #   VIBESPEAK_TOKEN=...          токен Яндекс.Музыки (необязательно)
 #   VIBESPEAK_YANDEX_PROXY=...   прокси для Яндекс.Музыки, если сервер за пределами её региона
+#   VIBESPEAK_AUDIOBOT=stable    сборка TS3AudioBot: stable (0.12.0) или nightly (ветка develop,
+#                                нужна для серверов TeamSpeak 6)
 #   VIBESPEAK_BRANCH=main        ветка репозитория, из которой брать файлы
 # ==============================================================================
 set -eo pipefail
@@ -26,6 +28,8 @@ PY="$INSTALL_DIR/venv/bin/python3"
 BRANCH="${VIBESPEAK_BRANCH:-main}"
 RAW_URL="https://raw.githubusercontent.com/Roskud/teamspeak6-music-bot/$BRANCH"
 TS3AB_RELEASE="https://github.com/Splamy/TS3AudioBot/releases/download/0.12.0"
+TS3AB_NIGHTLY="https://splamy.de/api/nightly/ts3ab"
+TS3AB_MARKER="$INSTALL_DIR/.audiobot_build"
 REPO_FILES=(
   bot/ym_bridge.py bot/ym_logo.png bot/NLog.config bot/rights.toml requirements.txt
   debian-vps/ts3audiobot.service debian-vps/config/ts3audiobot.toml
@@ -53,10 +57,16 @@ echo -e "${BLUE}================================================================
 
 [ "$(id -u)" -eq 0 ] || fail "Запустите скрипт от имени root (sudo bash install.sh)"
 case "$(uname -m)" in
-  x86_64|amd64)  TS3AB_ASSET=TS3AudioBot_linux_x64.tar.gz;   DEB_ARCH=amd64 ;;
-  aarch64|arm64) TS3AB_ASSET=TS3AudioBot_linux_arm64.tar.gz; DEB_ARCH=arm64 ;;
-  armv7l|armhf)  TS3AB_ASSET=TS3AudioBot_linux_arm.tar.gz;   DEB_ARCH=armhf ;;
+  x86_64|amd64)  TS3AB_ASSET=TS3AudioBot_linux_x64.tar.gz;   NIGHTLY_ARCH=linux_x64;   DEB_ARCH=amd64 ;;
+  aarch64|arm64) TS3AB_ASSET=TS3AudioBot_linux_arm64.tar.gz; NIGHTLY_ARCH=linux_arm64; DEB_ARCH=arm64 ;;
+  armv7l|armhf)  TS3AB_ASSET=TS3AudioBot_linux_arm.tar.gz;   NIGHTLY_ARCH=linux_arm;   DEB_ARCH=armhf ;;
   *) fail "Архитектура $(uname -m) не поддерживается TS3AudioBot (нужна x86_64, ARM64 или ARMv7)." ;;
+esac
+# Сборка TS3AudioBot: из переменной, иначе та, что уже установлена, иначе stable
+AUDIOBOT_BUILD="${VIBESPEAK_AUDIOBOT:-$(cat "$TS3AB_MARKER" 2>/dev/null || echo stable)}"
+case "$AUDIOBOT_BUILD" in
+  stable|nightly) ;;
+  *) fail "VIBESPEAK_AUDIOBOT: ожидается stable или nightly, получено «$AUDIOBOT_BUILD»." ;;
 esac
 
 # ------------------------------------------------------------------------------
@@ -70,9 +80,17 @@ apt-get install -y ffmpeg libopus0 libopus-dev curl ca-certificates tar python3 
 apt-get install -y nano >/dev/null 2>&1 || true
 apt-get install -y libasound2 >/dev/null 2>&1 || apt-get install -y libasound2t64 >/dev/null 2>&1 || true
 
+# Сборке nightly (.NET 10) нужна библиотека ICU: имя пакета зависит от выпуска (libicu72, libicu74...)
+if [ "$AUDIOBOT_BUILD" = nightly ]; then
+  ICU_PKG=$(apt-cache pkgnames libicu 2>/dev/null | grep -E '^libicu[0-9]+$' | sort -V | tail -n 1 || true)
+  if [ -n "$ICU_PKG" ]; then
+    apt-get install -y "$ICU_PKG" >/dev/null || warn "Не удалось установить $ICU_PKG: TS3AudioBot может не запуститься."
+  fi
+fi
+
 # TS3AudioBot 0.12 собран на .NET Core 3.1, которому нужен libssl1.1.
 # В Debian 12+ и Ubuntu 22.04+ его нет в репозиториях: берём пакет из архива Debian 11 / Ubuntu 20.04.
-if ! have_libssl11; then
+if [ "$AUDIOBOT_BUILD" = stable ] && ! have_libssl11; then
   step "Установка libssl1.1 для .NET Core 3.1..."
   SSL_DEB=""
   for pool in https://deb.debian.org/debian/pool/main/o/openssl/ \
@@ -124,14 +142,27 @@ step "[3/6] Виртуальное окружение Python (yandex-music, para
   || fail "Не удалось установить Python-зависимости (requirements.txt)."
 
 # ------------------------------------------------------------------------------
-step "[4/6] TS3AudioBot 0.12.0 ($TS3AB_ASSET)..."
-if [ ! -x "$INSTALL_DIR/TS3AudioBot" ]; then
-  curl -fL --retry 3 "$TS3AB_RELEASE/$TS3AB_ASSET" -o /tmp/ts3audiobot.tar.gz || fail "Не удалось скачать TS3AudioBot."
+# stable  — выпуск 0.12.0 (.NET Core 3.1), работает с серверами TeamSpeak 3;
+# nightly — сборка ветки develop (.NET 10): понимает лицензию серверов TeamSpeak 6
+#           (0.12.0 к ним не подключается: «Invalid license block type 8»).
+if [ "$AUDIOBOT_BUILD" = nightly ]; then
+  TS3AB_URL="$TS3AB_NIGHTLY/develop_$NIGHTLY_ARCH/download"
+else
+  TS3AB_URL="$TS3AB_RELEASE/$TS3AB_ASSET"
+fi
+step "[4/6] TS3AudioBot ($AUDIOBOT_BUILD)..."
+if [ ! -x "$INSTALL_DIR/TS3AudioBot" ] || [ "$(cat "$TS3AB_MARKER" 2>/dev/null || echo stable)" != "$AUDIOBOT_BUILD" ]; then
+  curl -fL --retry 3 "$TS3AB_URL" -o /tmp/ts3audiobot.tar.gz || fail "Не удалось скачать TS3AudioBot ($TS3AB_URL)."
+  # файлы другой сборки (библиотеки .NET Core 3.1) не должны смешиваться с новой
+  find "$INSTALL_DIR" -maxdepth 1 -type f \( -name '*.dll' -o -name '*.so' -o -name '*.json' -o -name 'TS3AudioBot*' \) \
+    ! -name bridge_config.json -delete
+  rm -rf "$INSTALL_DIR/WebInterface"
   tar -xzf /tmp/ts3audiobot.tar.gz -C "$INSTALL_DIR"
   rm -f /tmp/ts3audiobot.tar.gz
   chmod +x "$INSTALL_DIR/TS3AudioBot"
+  echo "$AUDIOBOT_BUILD" > "$TS3AB_MARKER"
 else
-  echo "TS3AudioBot уже установлен."
+  echo "TS3AudioBot ($AUDIOBOT_BUILD) уже установлен."
 fi
 
 # ------------------------------------------------------------------------------
@@ -467,6 +498,9 @@ for _ in $(seq 1 60); do
 done
 case "$journal" in
   *"Couldn't find libopus"*) warn "TS3AudioBot не нашёл libopus: установите пакет libopus-dev (apt-get install libopus-dev)" ;;
+  *"Invalid license block type"*)
+    warn "Сервер TeamSpeak 6: TS3AudioBot 0.12 к нему не подключается. Поставьте сборку nightly: VIBESPEAK_AUDIOBOT=nightly vibespeak update" ;;
+  *"ICU package"*)           warn "TS3AudioBot не нашёл библиотеку ICU: установите пакет libicu (apt-cache search ^libicu)" ;;
   *libssl*|*OpenSSL*)        warn "TS3AudioBot не может загрузить OpenSSL: нужен пакет libssl1.1" ;;
 esac
 

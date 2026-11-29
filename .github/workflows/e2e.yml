@@ -7,8 +7,14 @@ on:
 
 jobs:
   linux-teamspeak3:
+    name: linux-teamspeak3 (TS3AudioBot ${{ matrix.audiobot }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        audiobot: [stable, nightly]
+    continue-on-error: ${{ matrix.audiobot == 'nightly' }}   # nightly: develop branch of TS3AudioBot
     steps:
       - uses: actions/checkout@v4
 
@@ -23,7 +29,8 @@ jobs:
           nc -z 127.0.0.1 10011
 
       - name: Install VibeSpeak (non-interactive)
-        run: sudo VIBESPEAK_NONINTERACTIVE=1 VIBESPEAK_QUERY_PASSWORD=e2e-Secret bash debian-vps/install.sh
+        timeout-minutes: 8
+        run: sudo VIBESPEAK_NONINTERACTIVE=1 VIBESPEAK_AUDIOBOT=${{ matrix.audiobot }} VIBESPEAK_QUERY_PASSWORD=e2e-Secret bash debian-vps/install.sh
 
       - name: Diagnostics (vibespeak check)
         run: sudo vibespeak check
@@ -77,9 +84,12 @@ jobs:
           ss -ltnup | grep -E 'tsserver|9987|10022|10080|10011' || true
           nc -z 127.0.0.1 10022
 
-      - name: Install VibeSpeak (SSH ServerQuery on 10022)
+      - name: Install VibeSpeak (SSH ServerQuery on 10022, TS3AudioBot nightly)
         timeout-minutes: 8
-        run: sudo VIBESPEAK_NONINTERACTIVE=1 VIBESPEAK_QUERY_PORT=10022 VIBESPEAK_QUERY_PASSWORD=e2e-Secret bash debian-vps/install.sh
+        run: |
+          sudo VIBESPEAK_NONINTERACTIVE=1 VIBESPEAK_AUDIOBOT=nightly VIBESPEAK_QUERY_PORT=10022 \
+            VIBESPEAK_QUERY_PASSWORD=e2e-Secret bash debian-vps/install.sh
+          ls -la /opt/ts3audiobot
 
       - name: Live chat checks over SSH ServerQuery
         timeout-minutes: 5
