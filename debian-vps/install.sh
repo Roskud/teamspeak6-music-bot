@@ -127,7 +127,7 @@ install_audiobot() {
   # файлы другой сборки (библиотеки .NET Core 3.1) не должны смешиваться с новой
   find "$INSTALL_DIR" -maxdepth 1 -type f \( -name '*.dll' -o -name '*.so' -o -name '*.json' -o -name 'TS3AudioBot*' \) \
     ! -name bridge_config.json -delete
-  rm -rf "$INSTALL_DIR/WebInterface" "$INSTALL_DIR/lib"
+  rm -rf "${INSTALL_DIR:?}/WebInterface" "${INSTALL_DIR:?}/lib"
   cp -a "$unpacked/." "$INSTALL_DIR/"
   rm -rf "$unpacked"
   chmod +x "$INSTALL_DIR/TS3AudioBot"
