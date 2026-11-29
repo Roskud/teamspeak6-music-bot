@@ -332,6 +332,13 @@ class DiagnosticsTest(unittest.TestCase):
         self.assertEqual(code, yb.EXIT_OK, message)
         self.assertIn("TeamSpeak 3.13.7", message)
 
+    def test_server_version(self):
+        """The installers pick the TS3AudioBot build from it (TeamSpeak 6 needs nightly)."""
+        code, info = yb.query_server_version(self.cfg())
+        self.assertEqual(code, yb.EXIT_OK, info)
+        self.assertEqual((info["version"], info["platform"], info["protocol"]), ("3.13.7", "Linux", "raw"))
+        self.assertEqual(yb.query_server_version(self.cfg("wrong"))[0], yb.EXIT_REJECTED)
+
     def test_query_wrong_or_missing_password(self):
         self.assertEqual(yb.check_query(self.cfg("wrong"))[0], yb.EXIT_REJECTED)
         self.assertEqual(yb.check_query(self.cfg(""))[0], yb.EXIT_REJECTED)

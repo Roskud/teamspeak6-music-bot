@@ -39,13 +39,18 @@ class User:
         self.conn = yb.QueryConnection(host, port, "serveradmin", password, timeout=10)
         self.conn.open(nick)
         for event in ("textserver", "textprivate"):
-            self.conn.request(f"servernotifyregister event={event}")
+            self._register(f"event={event}")
         self.register_channel()
         self.conn.settimeout(0.3)
         self.inbox = []
 
+    def _register(self, event):
+        reply = self.conn.request(f"servernotifyregister {event}")
+        if not reply.ok:
+            print(f"[INFO] servernotifyregister {event}: {reply.message} (id={reply.error_id})", flush=True)
+
     def register_channel(self):
-        self.conn.request(f"servernotifyregister event=textchannel id={self.conn.cid}")
+        self._register(f"event=textchannel id={self.conn.cid}")
 
     def command(self, text):
         self.conn.settimeout(10)
@@ -183,7 +188,9 @@ def main():
 
     # 8. Temporary bot in another channel (server chat command), then auto-leave
     created = user.command("channelcreate channel_name=VibeSpeak\\sE2E channel_flag_permanent=1")
-    room = int(created.first().get("cid", 0)) if created.ok else 0
+    room = int(created.value("cid", 0)) if created.ok else 0
+    if not created.ok:
+        print(f"[INFO] channelcreate: {created.message} (id={created.error_id})", flush=True)
     if report(room > 0, "test channel created"):
         user.command(f"clientmove clid={user.conn.clid} cid={room}")
         user.conn.cid = room

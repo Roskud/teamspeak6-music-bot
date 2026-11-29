@@ -51,6 +51,55 @@ class ParsingTest(unittest.TestCase):
         self.assertEqual(yb.normalize_cmd_key("a", "!q\nsecond line"), "a:!q")
 
 
+class Ts6SshShellTest(unittest.TestCase):
+    """TeamSpeak 6 SSH query: prompt and echo of a line editor (lines recorded from a real server)."""
+    PROMPT = "serveradmin@9987(1):online> "
+
+    def test_notification_with_prompt(self):
+        line = self.PROMPT + "notifytextmessage targetmode=2 msg=hi invokerid=1 invokername=A invokeruid=serveradmin"
+        self.assertEqual(yb.clean_ssh_line(line), line[len(self.PROMPT):])
+
+    def test_echo_of_own_command_is_dropped(self):
+        sent = ("version", "clientmove clid=2 cid=1")
+        self.assertEqual(yb.clean_ssh_line(self.PROMPT + "version\x1b[29G\x1b[Jversion\x1b[36G", sent), "")
+        self.assertEqual(yb.clean_ssh_line("clientmove clid=2 cid=1\x1b[29G\x1b[Jclientmove clid=2 cid=1\x1b[52G",
+                                           sent), "")
+
+    def test_wrapped_echo_of_long_command_is_dropped(self):
+        sent = ("sendtextmessage targetmode=1 target=2 msg=ts6-private-5",)
+        first = (self.PROMPT + "sendtextmessage targetmode=1 target=2 msg=ts6-priva\x1b[29G\x1b[J"
+                 "sendtextmessage targetmode=1 target=2 msg=ts6-privat")
+        redraw = "\x1b[1G\x1b[1A\x1b[29G\x1b[Jsendtextmessage targetmode=1 target=2 msg=ts6-private"
+        self.assertEqual(yb.clean_ssh_line(first, sent), "")
+        self.assertEqual(yb.clean_ssh_line(redraw, sent), "")
+
+    def test_server_output_is_kept(self):
+        for line in ("version=6.0.0-beta14 build=1794844729 platform=Linux", "error id=0 msg=ok", "cid=2",
+                     "notifytextmessage targetmode=2 msg=version invokerid=1 invokername=A invokeruid=x",
+                     "clid=2 cid=1 client_database_id=1 client_nickname=ts6B client_type=1"):
+            self.assertEqual(yb.clean_ssh_line(line, ("version",)), line)
+
+    def test_request_and_events_over_ts6_shell(self):
+        import socket
+        ours, theirs = socket.socketpair()
+        conn = yb.QueryConnection("127.0.0.1", 10022, "serveradmin", "x", protocol="ssh")
+        conn.sock = ours
+        try:
+            theirs.sendall((self.PROMPT + "version\x1b[29G\x1b[Jversion\x1b[36G\n"
+                            "version=6.0.0-beta14 build=1794844729 platform=Linux\n"
+                            "error id=0 msg=ok\n" + self.PROMPT +
+                            "notifytextmessage targetmode=2 msg=!play invokerid=5 invokername=U invokeruid=u\n"
+                            ).encode())
+            reply = conn.request("version")
+            self.assertTrue(reply.ok)
+            self.assertEqual(reply.value("version"), "6.0.0-beta14")
+            self.assertEqual(len(reply.entries()), 1)
+            self.assertTrue(conn.read_line().startswith("notifytextmessage targetmode=2 msg=!play"))
+        finally:
+            ours.close()
+            theirs.close()
+
+
 class SplitTest(unittest.TestCase):
     def assert_fits(self, chunks):
         for chunk in chunks:

@@ -22,6 +22,7 @@ Threads:
 from __future__ import annotations
 
 import argparse
+import collections
 import glob
 import http.server
 import json
@@ -298,6 +299,34 @@ class QueryResponse:
         entries = self.entries()
         return entries[0] if entries else {}
 
+    def value(self, key, default=None):
+        """Value of key in the first entry that has it."""
+        return next((e[key] for e in self.entries() if key in e), default)
+
+
+SSH_TERMINAL_WIDTH = 8192
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+# "serveradmin@9987(1):online> ": TeamSpeak 6 prompt, also glued to the start of notifications
+_SSH_PROMPT_RE = re.compile(r"^(?:[^\s=|>]+> ?)+")
+
+
+def clean_ssh_line(line, sent=()):
+    """Line of an SSH ServerQuery shell -> server output without prompt and echo ("" if nothing is left).
+    sent: commands recently sent on this connection (their echo is dropped)."""
+    echo = "\x1b" in line
+    if echo:  # the line editor redraws our input: only text after the last control sequence can be output
+        last = None
+        for last in _ANSI_RE.finditer(line):
+            pass
+        line = line[last.end():] if last is not None else line.replace("\x1b", "")
+    stripped = _SSH_PROMPT_RE.sub("", line)
+    if stripped != line:
+        echo = True
+        line = stripped
+    if echo and line and any(command.startswith(line) for command in sent):
+        return ""  # (part of) the echo of a command we sent
+    return line
+
 
 class SSHSocket:
     """Socket-like wrapper around a paramiko shell channel (SSH ServerQuery)."""
@@ -317,7 +346,10 @@ class SSHSocket:
         except paramiko.SSHException as exc:
             self.client.close()
             raise QueryError(f"SSH error: {exc}") from exc
-        self.channel = self.client.invoke_shell()
+        # TeamSpeak 6 runs a line editor on the SSH shell: it prints a prompt and echoes commands with
+        # terminal control sequences (QueryConnection cleans them up). A very wide terminal keeps the
+        # echo of long commands on one line.
+        self.channel = self.client.invoke_shell(width=SSH_TERMINAL_WIDTH, height=24)
         self.channel.settimeout(timeout)
 
     def sendall(self, data):
@@ -361,6 +393,7 @@ class QueryConnection:
         self.cid = None  # channel this query client sits in
         self._buf = b""
         self._send_lock = threading.Lock()
+        self._sent = collections.deque(maxlen=16)  # SSH: recent commands, to recognise their echo
 
     def open(self, nickname):
         """Connect, log in, select the virtual server, set the nickname, read own ids."""
@@ -417,13 +450,19 @@ class QueryConnection:
             self._buf += chunk
         line, _, self._buf = self._buf.partition(b"\n")
         # Decode whole lines only: a recv() boundary may split a UTF-8 character.
-        return line.decode("utf-8", errors="replace").strip()
+        text = line.decode("utf-8", errors="replace").strip()
+        if self.protocol == "ssh":
+            text = clean_ssh_line(text, tuple(self._sent)).strip()
+        return text
 
     def send(self, command):
-        data = (command.rstrip("\n") + "\n").encode("utf-8")
+        command = command.rstrip("\n")
+        data = (command + "\n").encode("utf-8")
         with self._send_lock:
             if self.sock is None:
                 raise QueryError("not connected")
+            if self.protocol == "ssh":
+                self._sent.append(command)
             self.sock.sendall(data)
 
     def request(self, command):
@@ -1521,7 +1560,7 @@ class TS3Bridge:
 
     def _client_channel(self, clid):
         reply = self.cmd_client.execute(f"clientinfo clid={clid}") if clid else None
-        cid = _to_int(reply.first().get("cid")) if reply is not None and reply.ok else None
+        cid = _to_int(reply.value("cid")) if reply is not None and reply.ok else None
         return cid or self.default_cid
 
     def _channel_names(self):
@@ -2383,8 +2422,8 @@ class TS3Bridge:
 EXIT_OK, EXIT_FAILED, EXIT_REJECTED, EXIT_UNREACHABLE, EXIT_REGION = 0, 1, 2, 3, 4
 
 
-def check_query(cfg):
-    """Log in to ServerQuery with cfg. -> (exit code, message)"""
+def query_server_version(cfg):
+    """Log in to ServerQuery with cfg. -> (exit code, {"version", "platform", "protocol"} or error text)"""
     address = f"{cfg['host']}:{cfg['query_port']}"
     if not cfg["password"]:
         return EXIT_REJECTED, "ServerQuery: пароль serveradmin не задан"
@@ -2392,15 +2431,24 @@ def check_query(cfg):
                            protocol=cfg["query_protocol"], server_id=cfg["server_id"], timeout=8.0)
     try:
         conn.open("VibeSpeakCheck")
-        info = conn.request("version").first()
-        return EXIT_OK, (f"ServerQuery {address}: вход выполнен (TeamSpeak {info.get('version', '?')} "
-                         f"{info.get('platform', '')}, протокол {conn.protocol})").replace(" ,", ",")
+        info = next((e for e in conn.request("version").entries() if "version" in e), {})
+        return EXIT_OK, {"version": info.get("version", "?"), "platform": info.get("platform", ""),
+                         "protocol": conn.protocol}
     except QueryAuthError as exc:
         return EXIT_REJECTED, f"ServerQuery {address}: вход отклонён — {exc}"
     except Exception as exc:
         return EXIT_UNREACHABLE, f"ServerQuery {address}: нет соединения ({conn.protocol}) — {exc or type(exc).__name__}"
     finally:
         conn.close()
+
+
+def check_query(cfg):
+    """Log in to ServerQuery with cfg. -> (exit code, message)"""
+    code, info = query_server_version(cfg)
+    if code != EXIT_OK:
+        return code, info
+    return EXIT_OK, (f"ServerQuery {cfg['host']}:{cfg['query_port']}: вход выполнен (TeamSpeak {info['version']} "
+                     f"{info['platform']}, протокол {info['protocol']})").replace(" ,", ",")
 
 
 def check_audiobot(cfg):
@@ -2450,7 +2498,7 @@ def create_admin_key(cfg):
                              f"tokendescription={ts3_escape('VibeSpeak setup')}")
         if not reply.ok:  # servers before 3.0.13 call it tokenadd
             reply = conn.request(f"tokenadd tokentype=0 tokenid1={sgid} tokenid2=0")
-        token = reply.first().get("token")
+        token = reply.value("token")
         if not reply.ok or not token:
             return EXIT_FAILED, f"не удалось создать ключ: {reply.message}"
         return EXIT_OK, token
@@ -2532,6 +2580,8 @@ def main(argv=None):
                         help="check ServerQuery login, TS3AudioBot Web API and Yandex Music token, then exit")
     parser.add_argument("--check-query", action="store_true", help="check only the ServerQuery login")
     parser.add_argument("--check-token", action="store_true", help="check only the Yandex Music token")
+    parser.add_argument("--server-version", action="store_true",
+                        help="print the TeamSpeak server version (e.g. 3.13.7 or 6.0.0-beta14), then exit")
     parser.add_argument("--create-admin-key", action="store_true",
                         help="print a new one-time privilege key for the Server Admin group")
     parser.add_argument("--log-file", metavar="PATH", help="also write the log to PATH (rotated at 5 MB)")
@@ -2544,6 +2594,10 @@ def main(argv=None):
     if args.check or args.check_query or args.check_token:
         return run_checks(query=args.check or args.check_query, audiobot=args.check,
                           token=args.check or args.check_token)
+    if args.server_version:
+        code, info = query_server_version(load_config(quiet=True))
+        print(info["version"] if code == EXIT_OK else info)
+        return code
     if args.create_admin_key:
         code, result = create_admin_key(load_config(quiet=True))
         print(result if code == EXIT_OK else f"Ключ привилегий: {result}")
