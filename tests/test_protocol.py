@@ -153,6 +153,8 @@ class ConfigParsingTest(unittest.TestCase):
         self.assertEqual(yb.parse_yandex_token(f"https://music.yandex.ru/#access_token={token}&token_type=bearer"), token)
         self.assertEqual(yb.parse_yandex_token(f"OAuth {token}"), token)
         self.assertEqual(yb.parse_yandex_token(f'token = "{token}"'), token)
+        # the part of the address after "#access_token=" pasted as is
+        self.assertEqual(yb.parse_yandex_token(f"{token}&token_type=bearer&expires_in=26910314&cid=abc123"), token)
         self.assertIsNone(yb.parse_yandex_token("# comment"))
         self.assertIsNone(yb.parse_yandex_token("   "))
 

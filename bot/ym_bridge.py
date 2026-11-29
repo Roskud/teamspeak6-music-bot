@@ -879,8 +879,10 @@ def parse_yandex_token(raw):
     match = re.search(r"access_token=([A-Za-z0-9_\-]+)", clean)
     if match:
         return match.group(1)
-    clean = re.sub(r"^(?:token\s*[=:]\s*|OAuth\s+)", "", clean, flags=re.I)
-    return clean.strip("'\" ") or None
+    clean = re.sub(r"^(?:token\s*[=:]\s*|OAuth\s+)", "", clean, flags=re.I).strip("'\" ")
+    # the rest of the address after the token: "y0_...&token_type=bearer&expires_in=..."
+    clean = re.split(r"[&#\s]", clean, maxsplit=1)[0]
+    return clean or None
 
 
 def read_yandex_token():
