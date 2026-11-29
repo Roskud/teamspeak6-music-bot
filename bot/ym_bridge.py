@@ -862,6 +862,28 @@ def read_yandex_token():
     return None
 
 
+def yandex_error_text(exc, action="Ошибка Яндекс.Музыки"):
+    """Short chat text for a Yandex Music API error (the raw ones contain whole JSON bodies)."""
+    text = str(exc)
+    if "451" in text or "Unavailable For Legal Reasons" in text:
+        return ("Яндекс.Музыка недоступна из страны, где работает бот (ошибка 451). Нужен сервер "
+                "в регионе Яндекс.Музыки или прокси (yandex_proxy в bridge_config.json).")
+    if type(exc).__name__ == "UnauthorizedError" or "401" in text:
+        return "Яндекс.Музыка отклонила токен: получите новый (vibespeak token)."
+    if type(exc).__name__ in ("NetworkError", "TimedOutError") or "timed out" in text.lower():
+        return "Яндекс.Музыка не отвечает, попробуйте позже."
+    return f"{action}: {text[:150]}"
+
+
+def make_yandex_client(token=None, proxy=None):
+    """yandex_music.Client, optionally through an HTTP(S)/SOCKS5 proxy (yandex_proxy)."""
+    request = None
+    if proxy:
+        from yandex_music.utils.request import Request
+        request = Request(proxy_url=proxy)
+    return yandex_music.Client(token, request=request).init()
+
+
 def split_host_port(address):
     """'1.2.3.4:9988' -> ('1.2.3.4', 9988); '[::1]:9987' -> ('::1', 9987); 'host' -> ('host', None)."""
     address = (address or "").strip()
@@ -926,6 +948,7 @@ def load_config(quiet=False):
         "stream_port": _to_int(env("TS3_STREAM_PORT") or file_cfg.get("stream_port"), STREAM_PORT),
         "api_url": f"http://127.0.0.1:{api_port}/api",
         "max_temp_bots": _to_int(file_cfg.get("max_temp_bots"), MAX_TEMP_BOTS),
+        "yandex_proxy": env("YANDEX_MUSIC_PROXY") or file_cfg.get("yandex_proxy") or None,
         "log_dirs": list(LOG_DIRS),
     }
 
@@ -1200,18 +1223,23 @@ class TS3Bridge:
             print("[YM] Warning: yandex-music is not installed (pip install -r requirements.txt).")
             return
         token = read_yandex_token()
+        proxy = self.cfg.get("yandex_proxy")
         if token:
             try:
-                self.ym_client = yandex_music.Client(token).init()
+                self.ym_client = make_yandex_client(token, proxy)
                 print("[YM] Yandex Music Client initialized with AUTH TOKEN (Full tracks enabled)!")
                 return
             except Exception as exc:
-                print(f"[YM] Token rejected ({exc}); falling back to anonymous mode (30 s previews).")
+                if "451" in str(exc):
+                    print("[YM] Yandex Music is not available from this server's country (HTTP 451): "
+                          "set yandex_proxy in bridge_config.json.")
+                    return
+                print(f"[YM] Token rejected ({str(exc)[:150]}); falling back to anonymous mode (30 s previews).")
         try:
-            self.ym_client = yandex_music.Client().init()
+            self.ym_client = make_yandex_client(None, proxy)
             print("[YM] Yandex Music Client initialized anonymously (Preview mode 30s).")
         except Exception as exc:
-            print(f"[YM] Error initializing Yandex Music: {exc}")
+            print(f"[YM] Error initializing Yandex Music: {yandex_error_text(exc)}")
 
     def _make_track_item(self, track):
         artists = ", ".join(a.name for a in (getattr(track, "artists", None) or []) if getattr(a, "name", None))
@@ -1275,7 +1303,7 @@ class TS3Bridge:
             try:
                 items = self._items_from_tracks(self.ym_client.tracks([match.group(1)]) or [])
             except Exception as exc:
-                return None, f"Ошибка загрузки трека: {exc}"
+                return None, yandex_error_text(exc, "Ошибка загрузки трека")
             return (items[:1], None) if items else (None, "Трек не найден или недоступен.")
 
         match = _ALBUM_RE.search(query)
@@ -1283,7 +1311,7 @@ class TS3Bridge:
             try:
                 album = self.ym_client.albums_with_tracks(match.group(1))
             except Exception as exc:
-                return None, f"Ошибка загрузки альбома: {exc}"
+                return None, yandex_error_text(exc, "Ошибка загрузки альбома")
             tracks = [t for volume in (getattr(album, "volumes", None) or []) for t in volume]
             items = self._items_from_tracks(tracks)
             if not items:
@@ -1295,7 +1323,7 @@ class TS3Bridge:
             try:
                 page = self.ym_client.artists_tracks(match.group(1), page_size=ARTIST_TOP_TRACKS)
             except Exception as exc:
-                return None, f"Ошибка загрузки исполнителя: {exc}"
+                return None, yandex_error_text(exc, "Ошибка загрузки исполнителя")
             items = self._items_from_tracks(getattr(page, "tracks", None) or [])
             if not items:
                 return None, "У исполнителя нет доступных треков."
@@ -1317,7 +1345,7 @@ class TS3Bridge:
             except Exception as exc:
                 if "not-found" in str(exc).lower():
                     return None, "Плейлист не найден. Убедитесь, что плейлист открыт (публичный) в Яндекс.Музыке."
-                return None, f"Ошибка загрузки плейлиста: {exc}"
+                return None, yandex_error_text(exc, "Ошибка загрузки плейлиста")
             if not playlist or not getattr(playlist, "tracks", None):
                 return None, ("Плейлист пуст или скрыт настройками приватности "
                               "(сделайте плейлист публичным в Яндекс.Музыке).")
@@ -1328,7 +1356,7 @@ class TS3Bridge:
             try:
                 playlist = self.ym_client.playlist(match.group(1))
             except Exception as exc:
-                return None, f"Ошибка загрузки плейлиста: {exc}"
+                return None, yandex_error_text(exc, "Ошибка загрузки плейлиста")
             if not playlist or not getattr(playlist, "tracks", None):
                 return None, "Плейлист пуст или скрыт настройками приватности."
             return self._playlist_result(playlist)
@@ -1344,7 +1372,7 @@ class TS3Bridge:
         try:
             result = self.ym_client.search(text)
         except Exception as exc:
-            return None, f"Ошибка поиска трека: {exc}"
+            return None, yandex_error_text(exc, "Ошибка поиска трека")
         best = getattr(result, "best", None)
         try:
             if best is not None and best.type == "track" and best.result is not None:
@@ -2352,7 +2380,7 @@ class TS3Bridge:
 # ---------------------------------------------------------------------------
 # Diagnostics: python ym_bridge.py --check  (used by the installers and "vibespeak check")
 # ---------------------------------------------------------------------------
-EXIT_OK, EXIT_FAILED, EXIT_REJECTED, EXIT_UNREACHABLE = 0, 1, 2, 3
+EXIT_OK, EXIT_FAILED, EXIT_REJECTED, EXIT_UNREACHABLE, EXIT_REGION = 0, 1, 2, 3, 4
 
 
 def check_query(cfg):
@@ -2387,18 +2415,21 @@ def check_audiobot(cfg):
 
 
 def check_token():
+    """Yandex Music access with the configured token (or anonymously). EXIT_REGION: blocked in this country."""
     if yandex_music is None:
         return EXIT_FAILED, "Яндекс.Музыка: библиотека yandex-music не установлена (pip install -r requirements.txt)"
     token = read_yandex_token()
-    if not token:
-        return EXIT_FAILED, "Яндекс.Музыка: токен не задан — будут играть только 30-секундные отрывки"
     try:
-        client = yandex_music.Client(token).init()
+        client = make_yandex_client(token, load_config(quiet=True).get("yandex_proxy"))
     except Exception as exc:
         name = type(exc).__name__
-        if name in ("UnauthorizedError", "InvalidBearerError") or "401" in str(exc) or "403" in str(exc):
-            return EXIT_REJECTED, f"Яндекс.Музыка: токен отклонён ({exc or name}) — получите новый"
-        return EXIT_UNREACHABLE, f"Яндекс.Музыка: сервис недоступен ({exc or name})"
+        if "451" in str(exc):
+            return EXIT_REGION, "Яндекс.Музыка: " + yandex_error_text(exc)
+        if token and (name in ("UnauthorizedError", "InvalidBearerError") or "401" in str(exc) or "403" in str(exc)):
+            return EXIT_REJECTED, "Яндекс.Музыка: токен отклонён — получите новый"
+        return EXIT_UNREACHABLE, f"Яндекс.Музыка: сервис недоступен ({str(exc)[:150] or name})"
+    if not token:
+        return EXIT_FAILED, "Яндекс.Музыка: доступна, но токен не задан — будут играть только 30-секундные отрывки"
     me = getattr(client, "me", None)
     account = getattr(me, "account", None)
     login = getattr(account, "login", None) or getattr(account, "display_name", None) or "?"
@@ -2407,10 +2438,75 @@ def check_token():
     return EXIT_OK, f"Яндекс.Музыка: токен принят (аккаунт {login}, Яндекс Плюс: {plus_text})"
 
 
+def create_admin_key(cfg):
+    """New one-time privilege key for the "Server Admin" group. -> (exit code, key or error)"""
+    conn = QueryConnection(cfg["host"], cfg["query_port"], cfg["user"], cfg["password"],
+                           protocol=cfg["query_protocol"], server_id=cfg["server_id"], timeout=8.0)
+    try:
+        conn.open("VibeSpeakSetup")
+        groups = conn.request("servergrouplist").entries()
+        sgid = next((g.get("sgid") for g in groups if g.get("name") == "Server Admin" and g.get("type") == "1"), "6")
+        reply = conn.request(f"privilegekeyadd tokentype=0 tokenid1={sgid} tokenid2=0 "
+                             f"tokendescription={ts3_escape('VibeSpeak setup')}")
+        if not reply.ok:  # servers before 3.0.13 call it tokenadd
+            reply = conn.request(f"tokenadd tokentype=0 tokenid1={sgid} tokenid2=0")
+        token = reply.first().get("token")
+        if not reply.ok or not token:
+            return EXIT_FAILED, f"не удалось создать ключ: {reply.message}"
+        return EXIT_OK, token
+    except QueryAuthError as exc:
+        return EXIT_REJECTED, f"вход отклонён — {exc}"
+    except Exception as exc:
+        return EXIT_UNREACHABLE, f"нет соединения — {exc or type(exc).__name__}"
+    finally:
+        conn.close()
+
+
+class _TeeStream:
+    """Duplicates console output into a log file (rotated at 5 MB, one old copy is kept)."""
+
+    def __init__(self, stream, path, max_bytes=5 * 1024 * 1024):
+        self.stream = stream
+        self.path = path
+        self.max_bytes = max_bytes
+        self.lock = threading.Lock()
+        self.fh = None
+        self._open()
+
+    def _open(self):
+        if os.path.exists(self.path) and os.path.getsize(self.path) > self.max_bytes:
+            os.replace(self.path, self.path + ".1")
+        self.fh = open(self.path, "a", encoding="utf-8", errors="replace")
+
+    def write(self, text):
+        with self.lock:
+            if self.stream is not None:
+                try:
+                    self.stream.write(text)
+                except (OSError, ValueError):
+                    self.stream = None  # no console (hidden window, service)
+            self.fh.write(text)
+            if "\n" in text:
+                self.fh.flush()
+                if self.fh.tell() > self.max_bytes:
+                    self.fh.close()
+                    self._open()
+        return len(text)
+
+    def flush(self):
+        with self.lock:
+            self.fh.flush()
+            if self.stream is not None:
+                try:
+                    self.stream.flush()
+                except (OSError, ValueError):
+                    self.stream = None
+
+
 def run_checks(query=True, audiobot=True, token=True):
     """Print a diagnostic report; the exit code is the ServerQuery result (the part the bridge needs)."""
     cfg = load_config(quiet=True)
-    marks = {EXIT_OK: "✅", EXIT_FAILED: "⚠️ ", EXIT_REJECTED: "❌", EXIT_UNREACHABLE: "❌"}
+    marks = {EXIT_OK: "✅", EXIT_FAILED: "⚠️ ", EXIT_REJECTED: "❌", EXIT_UNREACHABLE: "❌", EXIT_REGION: "❌"}
     result = EXIT_OK
     if query:
         result, message = check_query(cfg)
@@ -2433,6 +2529,9 @@ def main(argv=None):
                         help="check ServerQuery login, TS3AudioBot Web API and Yandex Music token, then exit")
     parser.add_argument("--check-query", action="store_true", help="check only the ServerQuery login")
     parser.add_argument("--check-token", action="store_true", help="check only the Yandex Music token")
+    parser.add_argument("--create-admin-key", action="store_true",
+                        help="print a new one-time privilege key for the Server Admin group")
+    parser.add_argument("--log-file", metavar="PATH", help="also write the log to PATH (rotated at 5 MB)")
     parser.add_argument("--version", action="version", version=f"VibeSpeak {__version__}")
     args = parser.parse_args(argv)
     try:
@@ -2442,6 +2541,14 @@ def main(argv=None):
     if args.check or args.check_query or args.check_token:
         return run_checks(query=args.check or args.check_query, audiobot=args.check,
                           token=args.check or args.check_token)
+    if args.create_admin_key:
+        code, result = create_admin_key(load_config(quiet=True))
+        print(result if code == EXIT_OK else f"Ключ привилегий: {result}")
+        return code
+    if args.log_file:
+        os.makedirs(os.path.dirname(os.path.abspath(args.log_file)), exist_ok=True)
+        sys.stdout = _TeeStream(sys.stdout, args.log_file)
+        sys.stderr = sys.stdout
 
     cfg = load_config()
     print(f"[CONFIG] Starting VibeSpeak Bridge: Host={cfg['host']}, Port={cfg['query_port']}, "

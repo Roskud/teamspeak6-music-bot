@@ -13,6 +13,7 @@
 #   VIBESPEAK_QUERY_PORT=10011   порт ServerQuery (10022 — SSH, TeamSpeak 6)
 #   VIBESPEAK_QUERY_PASSWORD=... пароль serveradmin
 #   VIBESPEAK_TOKEN=...          токен Яндекс.Музыки (необязательно)
+#   VIBESPEAK_YANDEX_PROXY=...   прокси для Яндекс.Музыки, если сервер за пределами её региона
 #   VIBESPEAK_BRANCH=main        ветка репозитория, из которой брать файлы
 # ==============================================================================
 set -eo pipefail
@@ -315,19 +316,25 @@ if interactive; then
   echo "Получить: https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d"
 fi
 TOKEN_HINT="Enter — пропустить"; [ -n "$DEF_TOKEN" ] && TOKEN_HINT="Enter — оставить текущий"
-for attempt in 1 2; do
+YM_PROXY="${VIBESPEAK_YANDEX_PROXY:-$(cfg_get yandex_proxy "")}"
+for attempt in 1 2 3; do
   YM_TOKEN=$(ask "Токен Яндекс.Музыки (весь адрес или y0_...) [$TOKEN_HINT]: " "$DEF_TOKEN" secret)
-  [ -n "$YM_TOKEN" ] || break
+  echo "Проверка доступа к Яндекс.Музыке..."
   rc=0
-  YANDEX_MUSIC_TOKEN="$YM_TOKEN" bridge_check --check-token || rc=$?
-  { [ "$rc" -ne 2 ] || ! interactive; } && break
+  YANDEX_MUSIC_TOKEN="$YM_TOKEN" YANDEX_MUSIC_PROXY="$YM_PROXY" bridge_check --check-token || rc=$?
+  if [ "$rc" -eq 4 ] && interactive && [ "$attempt" -lt 3 ]; then
+    echo "Сервер находится в стране, где Яндекс.Музыка недоступна: нужен прокси в регионе Яндекс.Музыки."
+    YM_PROXY=$(ask "Прокси (socks5://логин:пароль@хост:порт или http://хост:порт) [Enter — без прокси]: " "$YM_PROXY")
+    if [ -n "$YM_PROXY" ]; then DEF_TOKEN="$YM_TOKEN"; continue; fi
+  fi
+  { [ "$rc" -ne 2 ] || ! interactive || [ "$attempt" -eq 3 ]; } && break
   echo "Попробуйте ещё раз или нажмите Enter, чтобы оставить этот токен."
   DEF_TOKEN="$YM_TOKEN"
 done
 
 # bridge_config.json пишем через Python: корректно экранирует любые символы пароля
 VS_HOST="$TS_ADDRESS" VS_VOICE_PORT="$TS_VOICE_PORT" VS_QUERY_PORT="$TS_QUERY_PORT" \
-VS_QUERY_PASSWORD="$TS_QUERY_PASSWORD" "$PY" - "$CONFIG" << 'PY'
+VS_QUERY_PASSWORD="$TS_QUERY_PASSWORD" VS_YANDEX_PROXY="$YM_PROXY" "$PY" - "$CONFIG" << 'PY'
 import json, os, sys
 path = sys.argv[1]
 try:
@@ -343,6 +350,10 @@ cfg.update({
     "query_password": os.environ["VS_QUERY_PASSWORD"],
     "stream_port": cfg.get("stream_port") or 58925,
 })
+if os.environ.get("VS_YANDEX_PROXY"):
+    cfg["yandex_proxy"] = os.environ["VS_YANDEX_PROXY"]
+else:
+    cfg.pop("yandex_proxy", None)
 with open(path, "w", encoding="utf-8") as fh:
     json.dump(cfg, fh, ensure_ascii=False, indent=2)
     fh.write("\n")

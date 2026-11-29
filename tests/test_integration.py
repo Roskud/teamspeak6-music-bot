@@ -298,6 +298,17 @@ class ConnectionTest(unittest.TestCase):
         client.close()
 
 
+class YandexErrorTextTest(unittest.TestCase):
+    def test_region_block_is_explained(self):
+        exc = RuntimeError("{'name': 'Unavailable For Legal Reasons', 'message': ''} (451): b'{...long json...}'")
+        text = yb.yandex_error_text(exc, "Ошибка поиска трека")
+        self.assertIn("ошибка 451", text)
+        self.assertIn("yandex_proxy", text)
+
+    def test_other_errors_are_short(self):
+        self.assertLessEqual(len(yb.yandex_error_text(RuntimeError("x" * 1000), "Ошибка")), 160)
+
+
 class DiagnosticsTest(unittest.TestCase):
     """python ym_bridge.py --check: used by the installers to validate what the user typed."""
 
@@ -328,6 +339,23 @@ class DiagnosticsTest(unittest.TestCase):
     def test_query_unreachable(self):
         self.assertEqual(yb.check_query(self.cfg(port=free_port()))[0], yb.EXIT_UNREACHABLE)
 
+    def test_create_admin_key(self):
+        code, token = yb.create_admin_key(self.cfg())
+        self.assertEqual((code, token), (yb.EXIT_OK, "FakeKey+123"))
+        self.assertIn((0, "privilegekey:6", 0), self.ts.perm_log)
+        self.assertEqual(yb.create_admin_key(self.cfg("wrong"))[0], yb.EXIT_REJECTED)
+
+    def test_log_file_tee(self):
+        path = os.path.join(self.log_dir, "sub", "bridge.log")
+        os.makedirs(os.path.dirname(path))
+        tee = yb._TeeStream(None, path, max_bytes=200)
+        for i in range(30):
+            tee.write(f"line {i} ✓\n")
+        tee.flush()
+        with open(path, encoding="utf-8") as fh:
+            self.assertIn("line 29 ✓", fh.read())
+        self.assertTrue(os.path.exists(path + ".1"))  # rotated
+
     def test_audiobot(self):
         code, message = yb.check_audiobot(self.cfg())
         self.assertEqual(code, yb.EXIT_OK)
@@ -344,11 +372,12 @@ class DiagnosticsTest(unittest.TestCase):
                 self.token = token
 
             def init(self):
-                if self.token != "good":
+                if self.token not in ("good", None):  # anonymous access works, a wrong token does not
                     raise UnauthorizedError("Unauthorized")
                 self.me = SimpleNamespace(account=SimpleNamespace(login="ivan"), plus=SimpleNamespace(has_plus=True))
                 return self
 
+        Client.__init__ = lambda self, token=None, request=None: setattr(self, "token", token)
         fake_module = SimpleNamespace(Client=Client)
         with mock.patch.object(yb, "yandex_music", fake_module), mock.patch.object(yb, "TOKEN_PATHS", ()):
             with mock.patch.dict(os.environ, {"YANDEX_MUSIC_TOKEN": "good"}):
@@ -358,7 +387,16 @@ class DiagnosticsTest(unittest.TestCase):
             with mock.patch.dict(os.environ, {"YANDEX_MUSIC_TOKEN": "bad"}):
                 self.assertEqual(yb.check_token()[0], yb.EXIT_REJECTED)
             with mock.patch.dict(os.environ, {}, clear=True):
-                self.assertEqual(yb.check_token()[0], yb.EXIT_FAILED)
+                self.assertEqual(yb.check_token()[0], yb.EXIT_FAILED)  # reachable, but no token
+
+        def blocked(self):
+            raise RuntimeError("{'name': 'Unavailable For Legal Reasons'} (451)")
+        Client.init = blocked
+        with mock.patch.object(yb, "yandex_music", fake_module), mock.patch.object(yb, "TOKEN_PATHS", ()):
+            with mock.patch.dict(os.environ, {"YANDEX_MUSIC_TOKEN": "good"}):
+                code, message = yb.check_token()
+        self.assertEqual(code, yb.EXIT_REGION)
+        self.assertIn("451", message)
 
 
 if __name__ == "__main__":

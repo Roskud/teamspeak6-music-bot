@@ -302,6 +302,15 @@ class _Session:
                                   reasonid=0 if target == self.clid else 1, invoker=self.clid)
             messages = {512: "invalid clientID", 768: "invalid channelID", 770: "already member of channel"}
             return self.ok() if code == 0 else self.err(code, messages[code])
+        if name == "servergrouplist":
+            self.send_line("sgid=1 name=Guest\\sServer\\sQuery type=2|sgid=6 name=Server\\sAdmin type=1|"
+                           "sgid=8 name=Guest type=1")
+            return self.ok()
+        if name == "privilegekeyadd":
+            with ts.lock:
+                ts.perm_log.append((0, f"privilegekey:{params.get('tokenid1')}", 0))
+            self.send_line("token=FakeKey+123")
+            return self.ok()
         if name == "clientaddperm":
             with ts.lock:
                 ts.perm_log.append((int(params["cldbid"]), params["permsid"], int(params["permvalue"])))
