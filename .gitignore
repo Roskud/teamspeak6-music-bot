@@ -1,6 +1,11 @@
-# Large binaries (exceeds GitHub 100MB limit)
+# Components downloaded by the installers (official sources)
 bot/ffmpeg.exe
 bot/ffprobe.exe
+bot/TS3AudioBot.exe
+bot/WebInterface/
+bot/python/
+server/*
+!server/credentials.example.txt
 
 # Database & Runtime logs
 *.db

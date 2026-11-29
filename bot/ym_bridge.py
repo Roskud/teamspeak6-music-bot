@@ -2474,8 +2474,11 @@ class _TeeStream:
         self._open()
 
     def _open(self):
-        if os.path.exists(self.path) and os.path.getsize(self.path) > self.max_bytes:
-            os.replace(self.path, self.path + ".1")
+        try:
+            if os.path.exists(self.path) and os.path.getsize(self.path) > self.max_bytes:
+                os.replace(self.path, self.path + ".1")
+        except OSError:
+            pass  # Windows: another program keeps the file open, keep appending
         self.fh = open(self.path, "a", encoding="utf-8", errors="replace")
 
     def write(self, text):

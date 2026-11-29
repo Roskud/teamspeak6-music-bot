@@ -43,3 +43,53 @@ jobs:
         run: |
           sudo journalctl -u ts3audiobot --no-pager -n 400 || true
           tail -n 60 ts3server.log || true
+
+  windows-teamspeak3:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: PowerShell scripts parse without errors
+        shell: powershell
+        run: |
+          $failed = $false
+          foreach ($file in Get-ChildItem windows -Filter *.ps1) {
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$errors)
+            foreach ($e in $errors) { Write-Host "$($file.Name):$($e.Extent.StartLineNumber): $($e.Message)"; $failed = $true }
+          }
+          if ($failed) { exit 1 }
+
+      - name: Install VibeSpeak with a local TeamSpeak 3 server (non-interactive)
+        shell: powershell
+        run: .\windows\install.ps1 -NonInteractive -LocalServer yes -AcceptTeamSpeakLicense -Autostart yes
+
+      - name: Diagnostics (vibespeak check)
+        shell: powershell
+        run: .\windows\vibespeak.ps1 check
+
+      - name: Live chat checks
+        shell: powershell
+        run: |
+          $password = (Get-Content bot\bridge_config.json -Raw | ConvertFrom-Json).query_password
+          bot\python\python.exe tests\e2e_live.py --password $password
+          exit $LASTEXITCODE
+
+      - name: Status and clean stop
+        shell: powershell
+        run: |
+          .\windows\vibespeak.ps1 status
+          .\windows\vibespeak.ps1 stop
+          Start-Sleep -Seconds 3
+          $left = @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith("$PWD") })
+          if ($left.Count) { $left | Format-Table Name, Id, Path; exit 1 }
+
+      - name: Logs
+        if: always()
+        shell: powershell
+        run: |
+          Get-ChildItem bot\logs -ErrorAction SilentlyContinue | Format-Table Name, Length
+          Get-Content bot\logs\supervisor.log -ErrorAction SilentlyContinue
+          Get-Content bot\logs\bridge.log -Tail 200 -ErrorAction SilentlyContinue
+          Get-ChildItem bot\logs -Filter 'ts3audiobot_*.log' -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 60 }
