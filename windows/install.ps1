@@ -181,6 +181,12 @@ function Install-LocalServer {
         Remove-Item $zip, $unpacked -Recurse -Force
     }
     New-Item -ItemType File -Force -Path (Join-Path $ServerDir '.ts3server_license_accepted') | Out-Null
+    if ((Test-Admin) -and -not (Get-NetFirewallRule -DisplayName 'TeamSpeak 3 Server (VibeSpeak)' -ErrorAction SilentlyContinue)) {
+        # сервер работает в фоне: без правила брандмауэр молча закроет подключения с других компьютеров
+        New-NetFirewallRule -DisplayName 'TeamSpeak 3 Server (VibeSpeak)' -Direction Inbound -Action Allow `
+            -Program $exe -Profile Any | Out-Null
+        Write-Host 'Брандмауэр Windows: разрешены входящие подключения к серверу TeamSpeak.'
+    }
     if (-not (Get-LocalServerPassword)) {
         $text = "# Пароль ServerQuery локального сервера TeamSpeak (создан установщиком VibeSpeak)`r`npassword=$(New-Password)`r`n"
         Write-TextFile $CredentialsPath $text
@@ -236,6 +242,10 @@ if ($Interactive -and -not $Elevated -and -not (Test-Admin) -and $Autostart -ne 
         }
     }
 }
+
+# файлы из скачанного архива помечены «из интернета»: снимаем пометку, чтобы .bat запускались без предупреждений
+Get-ChildItem -Path $Root -Recurse -File -Include '*.bat', '*.ps1', '*.py' -ErrorAction SilentlyContinue |
+    Unblock-File -ErrorAction SilentlyContinue
 
 $wasRunning = (Get-VibeSpeakProcesses).Count -gt 0
 if ($wasRunning) {
