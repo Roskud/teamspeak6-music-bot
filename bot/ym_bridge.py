@@ -21,6 +21,7 @@ Threads:
 """
 from __future__ import annotations
 
+import argparse
 import glob
 import http.server
 import json
@@ -49,6 +50,8 @@ try:
     import yandex_music
 except ImportError:
     yandex_music = None
+
+__version__ = "2.1.0"
 
 # ---------------------------------------------------------------------------
 # Settings
@@ -890,14 +893,15 @@ def _read_toml_address():
     return None
 
 
-def load_config():
+def load_config(quiet=False):
     file_cfg = {}
     for path in CONFIG_PATHS:
         if not os.path.exists(path):
             continue
         try:
             file_cfg = json.loads(_read_text(path))
-            print(f"[CONFIG] Loaded configuration from {path}")
+            if not quiet:
+                print(f"[CONFIG] Loaded configuration from {path}")
             break
         except (OSError, ValueError) as exc:
             print(f"[CONFIG] Error loading {path}: {exc}")
@@ -1521,7 +1525,9 @@ class TS3Bridge:
                 exact = [clid for clid in candidates if voice[clid]["nick"] == main.name]
                 clid = main.clid if main.clid in candidates else (exact or candidates)[-1]
                 info = voice[clid]
-                if main.cid != info["cid"] and main.cid is not None:
+                if main.clid is None:
+                    print(f"[LIFECYCLE] Main bot {info['nick']} is online in Channel #{info['cid']}")
+                elif main.cid != info["cid"]:
                     print(f"[MOVE] Main bot {main.name}: Channel #{main.cid} -> Channel #{info['cid']}")
                 main.clid, main.cldbid, main.cid = clid, info["cldbid"], info["cid"]
                 bot_clids.add(clid)
@@ -2343,24 +2349,115 @@ class TS3Bridge:
                 traceback.print_exc()
 
 
-def main():
+# ---------------------------------------------------------------------------
+# Diagnostics: python ym_bridge.py --check  (used by the installers and "vibespeak check")
+# ---------------------------------------------------------------------------
+EXIT_OK, EXIT_FAILED, EXIT_REJECTED, EXIT_UNREACHABLE = 0, 1, 2, 3
+
+
+def check_query(cfg):
+    """Log in to ServerQuery with cfg. -> (exit code, message)"""
+    address = f"{cfg['host']}:{cfg['query_port']}"
+    if not cfg["password"]:
+        return EXIT_REJECTED, "ServerQuery: пароль serveradmin не задан"
+    conn = QueryConnection(cfg["host"], cfg["query_port"], cfg["user"], cfg["password"],
+                           protocol=cfg["query_protocol"], server_id=cfg["server_id"], timeout=8.0)
+    try:
+        conn.open("VibeSpeakCheck")
+        info = conn.request("version").first()
+        return EXIT_OK, (f"ServerQuery {address}: вход выполнен (TeamSpeak {info.get('version', '?')} "
+                         f"{info.get('platform', '')}, протокол {conn.protocol})").replace(" ,", ",")
+    except QueryAuthError as exc:
+        return EXIT_REJECTED, f"ServerQuery {address}: вход отклонён — {exc}"
+    except Exception as exc:
+        return EXIT_UNREACHABLE, f"ServerQuery {address}: нет соединения ({conn.protocol}) — {exc or type(exc).__name__}"
+    finally:
+        conn.close()
+
+
+def check_audiobot(cfg):
+    try:
+        bots = AudioBotApi(cfg["api_url"]).call("bot", "list", timeout=3)
+    except AudioBotUnavailable:
+        return EXIT_UNREACHABLE, f"TS3AudioBot Web API ({cfg['api_url']}): не отвечает — TS3AudioBot не запущен?"
+    except AudioBotError as exc:
+        return EXIT_FAILED, f"TS3AudioBot Web API: ошибка — {exc}"
+    count = len(bots) if isinstance(bots, list) else "?"
+    return EXIT_OK, f"TS3AudioBot Web API: отвечает (ботов: {count})"
+
+
+def check_token():
+    if yandex_music is None:
+        return EXIT_FAILED, "Яндекс.Музыка: библиотека yandex-music не установлена (pip install -r requirements.txt)"
+    token = read_yandex_token()
+    if not token:
+        return EXIT_FAILED, "Яндекс.Музыка: токен не задан — будут играть только 30-секундные отрывки"
+    try:
+        client = yandex_music.Client(token).init()
+    except Exception as exc:
+        name = type(exc).__name__
+        if name in ("UnauthorizedError", "InvalidBearerError") or "401" in str(exc) or "403" in str(exc):
+            return EXIT_REJECTED, f"Яндекс.Музыка: токен отклонён ({exc or name}) — получите новый"
+        return EXIT_UNREACHABLE, f"Яндекс.Музыка: сервис недоступен ({exc or name})"
+    me = getattr(client, "me", None)
+    account = getattr(me, "account", None)
+    login = getattr(account, "login", None) or getattr(account, "display_name", None) or "?"
+    plus = getattr(getattr(me, "plus", None), "has_plus", None)
+    plus_text = {True: "есть", False: "нет"}.get(plus, "неизвестно")
+    return EXIT_OK, f"Яндекс.Музыка: токен принят (аккаунт {login}, Яндекс Плюс: {plus_text})"
+
+
+def run_checks(query=True, audiobot=True, token=True):
+    """Print a diagnostic report; the exit code is the ServerQuery result (the part the bridge needs)."""
+    cfg = load_config(quiet=True)
+    marks = {EXIT_OK: "✅", EXIT_FAILED: "⚠️ ", EXIT_REJECTED: "❌", EXIT_UNREACHABLE: "❌"}
+    result = EXIT_OK
+    if query:
+        result, message = check_query(cfg)
+        print(f"{marks[result]} {message}")
+    if audiobot:
+        code, message = check_audiobot(cfg)
+        print(f"{marks[code]} {message}")
+    if token:
+        code, message = check_token()
+        print(f"{marks[code] if code != EXIT_UNREACHABLE else '⚠️ '} {message}")
+        if not query:
+            result = code
+    return result
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="VibeSpeak: Yandex Music, radio and multi-bot bridge for TS3AudioBot.")
+    parser.add_argument("--check", action="store_true",
+                        help="check ServerQuery login, TS3AudioBot Web API and Yandex Music token, then exit")
+    parser.add_argument("--check-query", action="store_true", help="check only the ServerQuery login")
+    parser.add_argument("--check-token", action="store_true", help="check only the Yandex Music token")
+    parser.add_argument("--version", action="version", version=f"VibeSpeak {__version__}")
+    args = parser.parse_args(argv)
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
     except (AttributeError, ValueError):
         pass
+    if args.check or args.check_query or args.check_token:
+        return run_checks(query=args.check or args.check_query, audiobot=args.check,
+                          token=args.check or args.check_token)
+
     cfg = load_config()
     print(f"[CONFIG] Starting VibeSpeak Bridge: Host={cfg['host']}, Port={cfg['query_port']}, "
           f"User={cfg['user']}, Voice={cfg['voice_address']}")
     if not cfg["password"]:
         print("[CONFIG] WARNING: serveradmin password is not set (bridge_config.json, "
               "server/credentials.txt or TS3_QUERY_PASSWORD).")
+    print(f"[CONFIG] VibeSpeak {__version__}")
     bridge = TS3Bridge(cfg)
     try:
         bridge.run()
     except KeyboardInterrupt:
         bridge.stop()
         print("[BRIDGE] Stopped.")
+    return EXIT_OK
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

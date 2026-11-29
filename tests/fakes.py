@@ -441,6 +441,9 @@ class FakeAudioBot:
             timer.daemon = True
             timer.start()
             return 200, {"Id": new_id, "Name": None, "Server": words[3], "Status": 1}
+        if words[:2] == ["bot", "list"] and bot_id is None:
+            with self.lock:
+                return 200, [{"Id": bid, "Name": None, "Server": "127.0.0.1", "Status": 2} for bid in self.bots]
         with self.lock:
             bot = self.bots.get(bot_id)
         if bot is None:

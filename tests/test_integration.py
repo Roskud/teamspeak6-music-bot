@@ -7,6 +7,7 @@ import tempfile
 import threading
 import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -295,6 +296,69 @@ class ConnectionTest(unittest.TestCase):
         self.assertEqual(self.ts.channel_texts(7), ["first", "second"])
         self.assertEqual(self.ts.channel_texts(1), [])
         client.close()
+
+
+class DiagnosticsTest(unittest.TestCase):
+    """python ym_bridge.py --check: used by the installers to validate what the user typed."""
+
+    def setUp(self):
+        self.ts = FakeTeamSpeak()
+        self.log_dir = tempfile.mkdtemp()
+        self.ab = FakeAudioBot(self.ts, self.log_dir)
+
+    def tearDown(self):
+        self.ab.stop()
+        self.ts.stop()
+        shutil.rmtree(self.log_dir, ignore_errors=True)
+
+    def cfg(self, password="secret", port=None):
+        return {"host": "127.0.0.1", "query_port": port or self.ts.port, "query_protocol": "raw",
+                "server_id": 1, "user": "serveradmin", "password": password,
+                "api_url": f"http://127.0.0.1:{self.ab.port}/api"}
+
+    def test_query_ok(self):
+        code, message = yb.check_query(self.cfg())
+        self.assertEqual(code, yb.EXIT_OK, message)
+        self.assertIn("TeamSpeak 3.13.7", message)
+
+    def test_query_wrong_or_missing_password(self):
+        self.assertEqual(yb.check_query(self.cfg("wrong"))[0], yb.EXIT_REJECTED)
+        self.assertEqual(yb.check_query(self.cfg(""))[0], yb.EXIT_REJECTED)
+
+    def test_query_unreachable(self):
+        self.assertEqual(yb.check_query(self.cfg(port=free_port()))[0], yb.EXIT_UNREACHABLE)
+
+    def test_audiobot(self):
+        code, message = yb.check_audiobot(self.cfg())
+        self.assertEqual(code, yb.EXIT_OK)
+        self.assertIn("ботов: 1", message)
+        dead = dict(self.cfg(), api_url=f"http://127.0.0.1:{free_port()}/api")
+        self.assertEqual(yb.check_audiobot(dead)[0], yb.EXIT_UNREACHABLE)
+
+    def test_token(self):
+        class UnauthorizedError(Exception):
+            pass
+
+        class Client:
+            def __init__(self, token=None):
+                self.token = token
+
+            def init(self):
+                if self.token != "good":
+                    raise UnauthorizedError("Unauthorized")
+                self.me = SimpleNamespace(account=SimpleNamespace(login="ivan"), plus=SimpleNamespace(has_plus=True))
+                return self
+
+        fake_module = SimpleNamespace(Client=Client)
+        with mock.patch.object(yb, "yandex_music", fake_module), mock.patch.object(yb, "TOKEN_PATHS", ()):
+            with mock.patch.dict(os.environ, {"YANDEX_MUSIC_TOKEN": "good"}):
+                code, message = yb.check_token()
+                self.assertEqual(code, yb.EXIT_OK)
+                self.assertIn("ivan", message)
+            with mock.patch.dict(os.environ, {"YANDEX_MUSIC_TOKEN": "bad"}):
+                self.assertEqual(yb.check_token()[0], yb.EXIT_REJECTED)
+            with mock.patch.dict(os.environ, {}, clear=True):
+                self.assertEqual(yb.check_token()[0], yb.EXIT_FAILED)
 
 
 if __name__ == "__main__":
