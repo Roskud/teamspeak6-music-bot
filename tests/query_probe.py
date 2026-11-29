@@ -29,11 +29,13 @@ class Probe:
     def __init__(self, args, nick):
         self.nick = nick
         self.conn = yb.QueryConnection(args.host, args.port, "serveradmin", args.password, timeout=8)
+        time.sleep(1.5)  # login, use, clientupdate and whoami count against the flood limit
         self.conn.open(nick)
         log(f"{nick}: clid={self.conn.clid} cid={self.conn.cid} protocol={self.conn.protocol}")
 
     def cmd(self, text):
         """Send a command, print its reply and every notification that arrives meanwhile."""
+        time.sleep(0.4)  # TeamSpeak 3 flood protection: at most 10 commands in 3 seconds
         self.conn.send(text)
         self.conn.settimeout(8)
         lines = []
@@ -78,6 +80,48 @@ class Probe:
             self.cmd(f"servernotifyregister {event}")
 
 
+def ssh_modes(args):
+    """Raw bytes of the SSH shell with and without a pseudo-terminal (TeamSpeak 6 line editor)."""
+    import paramiko
+    for mode in ("pty-default", "pty-wide", "no-pty"):
+        client = paramiko.SSHClient()
+        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        try:
+            client.connect(args.host, port=args.port, username="serveradmin", password=args.password,
+                           timeout=8, look_for_keys=False, allow_agent=False)
+            if mode == "pty-default":
+                chan = client.invoke_shell()
+            elif mode == "pty-wide":
+                chan = client.invoke_shell(width=8192, height=24)
+            else:
+                chan = client.get_transport().open_session()
+                chan.invoke_shell()
+            chan.settimeout(0.3)
+
+            def read(seconds):
+                data = b""
+                deadline = time.time() + seconds
+                while time.time() < deadline:
+                    try:
+                        chunk = chan.recv(65536)
+                    except socket.timeout:
+                        continue
+                    if not chunk:
+                        break
+                    data += chunk
+                return data
+
+            log(f"ssh {mode}: greeting {read(1.5)[:400]!r}")
+            long_msg = "x" * 120
+            for command in ("use sid=1", "version", f"sendtextmessage targetmode=3 msg={long_msg}", "whoami"):
+                chan.sendall((command + "\n").encode())
+                log(f"ssh {mode}: {command[:40]} -> {read(1.0)[:600]!r}")
+        except Exception as exc:
+            log(f"ssh {mode}: {type(exc).__name__}: {exc}")
+        finally:
+            client.close()
+
+
 def received(lines, marker):
     return sum(1 for line in lines if line.startswith("notifytextmessage") and marker in line)
 
@@ -116,6 +160,7 @@ def main():
     check("4 server A->B", a, [b], 3, f"{tag}-server-4")
     check("5 private A->B", a, [b], 1, f"{tag}-private-5", target=b.conn.clid)
 
+    time.sleep(3)
     for i in range(5):  # burst
         a.conn.send(f"sendtextmessage targetmode=2 msg={tag}-burst-{i}")
     n = received(b.drain(2.5), f"{tag}-burst-")
@@ -148,6 +193,9 @@ def main():
     c = Probe(args, f"{tag}C")
     c.register(f"event=textchannel id={c.conn.cid}")
     check("11 channel A->B,C with a fresh client C", a, [b, c], 2, f"{tag}-chan-11")
+
+    if a.conn.protocol == "ssh":
+        ssh_modes(args)
 
     print("\n==== summary ====")
     for line in summary:
