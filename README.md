@@ -1,194 +1,225 @@
-# 🎵 VibeSpeak — TeamSpeak 6 MusicBot (Яндекс.Музыка & Радио)
+<div align="center">
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20Debian%2FUbuntu-informational.svg)](#)
-[![Python](https://img.shields.io/badge/Python-3.8%2B-brightgreen.svg)](#)
-[![TeamSpeak](https://img.shields.io/badge/TeamSpeak-3%20%2F%206-blue.svg)](#)
-[![tests](https://github.com/Roskud/teamspeak6-music-bot/actions/workflows/tests.yml/badge.svg)](https://github.com/Roskud/teamspeak6-music-bot/actions/workflows/tests.yml)
-[![live e2e](https://github.com/Roskud/teamspeak6-music-bot/actions/workflows/e2e.yml/badge.svg)](https://github.com/Roskud/teamspeak6-music-bot/actions/workflows/e2e.yml)
+<img src="assets/banner.png" alt="VibeSpeak — музыкальный бот для TeamSpeak 6 и TeamSpeak 3" width="920"/>
 
-Музыкальный бот для **TeamSpeak 6** и **TeamSpeak 3**: **Яндекс.Музыка** (треки, альбомы, исполнители, плейлисты), **очередь**, **повтор**, **временные боты для разных каналов** и **интернет-радио** (включая 24/7 Lo-Fi Hip Hop).
+# VibeSpeak — музыкальный бот для TeamSpeak 6 и 3
 
-Состоит из двух частей:
-* **TS3AudioBot** — голосовой клиент, который воспроизводит звук;
-* **`bot/ym_bridge.py`** (шлюз) — принимает команды из чата через ServerQuery, ищет музыку в Яндекс.Музыке и управляет TS3AudioBot через его веб-интерфейс программирования (Web API).
+**Яндекс.Музыка, очередь, временные боты в каналах и интернет-радио на вашем сервере TeamSpeak**  
+Linux (VPS) и Windows · Установка одной командой · Проверяется на настоящих серверах TeamSpeak 6 и 3
 
-> 🚫 **YouTube**, **SoundCloud** и **ВК Музыка** отключены. Бот работает только с **Яндекс.Музыкой** и **интернет-радио**.
+[![Русский](https://img.shields.io/badge/Язык-Русский-f5a524?style=flat-square)](README.md)
+[![English](https://img.shields.io/badge/Language-English-2b3242?style=flat-square)](README.en.md)
+![TeamSpeak 6 | 3](https://img.shields.io/badge/TeamSpeak-6%20%7C%203-1f6feb?style=flat-square)
+![Linux | Windows](https://img.shields.io/badge/Linux%20%7C%20Windows-x64%20%C2%B7%20ARM-3fcf8e?style=flat-square)
+[![tests](https://img.shields.io/github/actions/workflow/status/Roskud/teamspeak6-music-bot/tests.yml?branch=main&label=tests&style=flat-square)](https://github.com/Roskud/teamspeak6-music-bot/actions/workflows/tests.yml)
+[![live e2e](https://img.shields.io/github/actions/workflow/status/Roskud/teamspeak6-music-bot/e2e.yml?branch=main&label=live%20e2e&style=flat-square)](https://github.com/Roskud/teamspeak6-music-bot/actions/workflows/e2e.yml)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-4f545c?style=flat-square)](LICENSE)
 
-Ставится рядом с вашим сервером TeamSpeak (или на другой компьютер):
-* **Linux**: виртуальный выделенный сервер (VPS) с Debian 10–12 или Ubuntu 20.04–24.04, процессор x86_64, ARM64 или ARMv7; достаточно 1 ядра и 512 МБ–1 ГБ оперативной памяти;
-* **Windows**: Windows 10/11 или Windows Server 2016+ (64-битная).
+</div>
 
 ---
 
-## ⚡ Быстрая установка
+## Быстрая установка
 
-**Linux (VPS)** — под `root`:
+**Linux (VPS с Debian или Ubuntu)** — под `root`:
+
 ```bash
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/Roskud/teamspeak6-music-bot/main/debian-vps/install.sh)"
 ```
 
-**Windows** — [скачайте архив проекта](https://github.com/Roskud/teamspeak6-music-bot/archive/refs/heads/main.zip), распакуйте (например, в `C:\VibeSpeak`) и запустите **`install.bat`**.
+**Windows 10 / 11 / Server 2016+** — [скачайте архив](https://github.com/Roskud/teamspeak6-music-bot/archive/refs/heads/main.zip), распакуйте (например, в `C:\VibeSpeak`) и запустите `install.bat`.
 
-Установщик спросит адрес сервера TeamSpeak, пароль `serveradmin` и токен Яндекс.Музыки и **сразу их проверит** (если что-то не так — переспросит), включит автозапуск, запустит бота и убедится, что он зашёл на сервер. TS3AudioBot, ffmpeg, Python и библиотеки он скачает сам с официальных сайтов. Затем напишите в чат канала `!play Король и Шут Лесник`.
+Установщик спросит адрес сервера TeamSpeak, пароль `serveradmin` и токен Яндекс.Музыки и сразу их проверит: при ошибке переспросит. Сборку TS3AudioBot он подберёт под версию сервера (для TeamSpeak 6 — nightly), включит автозапуск, запустит бота и убедится, что тот зашёл на сервер. TS3AudioBot, ffmpeg и Python скачиваются с официальных сайтов. Остаётся написать в чат канала `!play Король и Шут Лесник`.
 
-Установка проверяется автоматически при каждом изменении: GitHub Actions ставит бота этими же установщиками на чистые Linux и Windows рядом с настоящим сервером TeamSpeak 3 и проверяет команды в чате, личные сообщения, временных ботов и воспроизведение радио.
+<img src="assets/install-linux.png" alt="Установка на VPS рядом с сервером TeamSpeak 6" width="920"/>
 
----
-
-## ✨ Возможности
-
-* **🎧 Яндекс.Музыка**
-  * Поиск по названию и исполнителю: `!play Король и Шут Лесник`. Если найден исполнитель — играет его самый популярный трек.
-  * Ссылки на трек (`.../album/123/track/456`), альбом (`.../album/123`), исполнителя (`.../artist/123` — 10 популярных треков) и плейлист (`.../users/<логин>/playlists/<номер>`, `.../playlists/<id>`). Плейлисты играют в случайном порядке, до 500 треков.
-  * Аватар бота меняется на обложку текущего трека (одна загрузка на альбом).
-  * Полные треки — с токеном Яндекс.Музыки (см. [ниже](#-полные-треки-без-лимита-30-секунд)); без токена доступны только 30-секундные отрывки, бот об этом предупреждает.
-  * Звук: источник — MP3 до 320 kbps, в TeamSpeak он передаётся кодеком Opus с битрейтом из `bitrate` в `bot.toml` (по умолчанию 64 kbps, поддерживается до ~96).
-* **📋 Очередь**
-  * Если музыка уже играет, `!play` не прерывает песню, а ставит новую в очередь: `➕ Добавлено в очередь (#1): ...`.
-  * Альбомы и плейлисты целиком попадают в очередь; `!queue`, `!skip`, `!remove <номер>`, `!shuffle`, `!clear`.
-  * После окончания трека автоматически включается следующий. Недоступные треки пропускаются одним сообщением, а не по сообщению на трек.
-* **🔁 Повтор** текущего трека: `!loop`.
-* **🤖 Мульти-боты по запросу**
-  * **Основной бот `🎵 VibeSpeak`** круглосуточно находится в канале, куда его поставил администратор.
-  * **Временные боты**: `!bot add` зовёт в ваш канал `🎵 VibeSpeak #2`, `#3` и т.д. (по умолчанию до 3 одновременно).
-  * **Авто-призыв**: если в канале нет бота, `!play`, `!radio` или `!lofi` сами создадут временного бота и сразу включат музыку.
-  * **Сброс при кике или выходе**: кикнутый, отключённый или перетащенный в канал по умолчанию временный бот удаляется, его очередь очищается, номер освобождается.
-  * **Перетаскивание (Drag & Drop)**: бот, перенесённый в другой канал, продолжает работать уже там.
-  * **Автовыход**: временный бот уходит через 20 секунд после того, как канал опустел.
-  * У каждого бота своя очередь, повтор, громкость и поток.
-* **💬 Команды** работают в чате канала, в чате сервера и в личных сообщениях (PM) — основному боту или шлюзу `YandexBridge`. Ответ приходит туда же, откуда пришла команда; на личный ответ шлюза можно отвечать в том же окне.
-* **🔇 Чистый чат**: одно сообщение на действие, без BBCode-тегов и ошибок прав; TS3AudioBot сам в чат не пишет. Неизвестные команды (например, команды других ботов) шлюз игнорирует.
-* **📻 Интернет-радио**: 11 станций, `!radio <номер>`, быстрый запуск Lo-Fi — `!lofi`.
-* **⚡ `!` или `/`**: в чате канала и сервера команды работают с обоими префиксами (`!play` и `/play`). В личных сообщениях основному боту используйте `!` — TS3AudioBot передаёт шлюзу только такие сообщения.
+> [!TIP]
+> **Установка без вопросов** (Ansible, cloud-init, свои скрипты):
+> ```bash
+> sudo VIBESPEAK_NONINTERACTIVE=1 VIBESPEAK_QUERY_PASSWORD='пароль' VIBESPEAK_TOKEN='y0_...' bash install.sh
+> ```
+> На Windows: `powershell -ExecutionPolicy Bypass -File windows\install.ps1 -NonInteractive -QueryPassword "пароль" -Token "y0_..."`.
 
 ---
 
-## 💬 Команды бота
+## Как это выглядит
 
-| Команда | Алиасы | Описание |
+Команды пишутся в чат канала, в чат сервера или в личные сообщения боту; ответ приходит туда же, откуда пришла команда.
+
+<img src="assets/chat.png" alt="Команды и ответы бота в чате канала TeamSpeak" width="920"/>
+
+> [!NOTE]
+> Изображения в этом README — макеты, отрисованные из HTML в `docs/mockup`, а не снимки клиента TeamSpeak. Тексты ответов бота и вывод установщиков в них настоящие.
+
+---
+
+## Возможности
+
+- **Яндекс.Музыка**
+  - Поиск по названию и исполнителю: `!play Король и Шут Лесник`; если найден исполнитель, играет его самый популярный трек.
+  - Ссылки на трек, альбом, исполнителя (10 популярных треков) и плейлист (до 500 треков, в случайном порядке).
+  - С токеном — полные треки (MP3 до 320 kbps), без токена — 30-секундные отрывки, бот об этом предупреждает.
+  - Аватар бота меняется на обложку текущего трека.
+- **Очередь** — `!play` во время воспроизведения не прерывает песню, а ставит новую в очередь; альбомы и плейлисты попадают в неё целиком. `!queue`, `!skip`, `!remove`, `!shuffle`, `!clear`, повтор трека — `!loop`.
+- **Временные боты**
+  - `!bot add` зовёт в ваш канал `VibeSpeak #2`, `#3` и т.д. (по умолчанию до трёх одновременно); у каждого бота своя очередь, громкость и повтор.
+  - `!play`, `!radio` или `!lofi` в канале без бота сами создают временного.
+  - Бот уходит через 20 секунд после того, как канал опустел. Кикнутый или перетащенный в канал по умолчанию — удаляется, перетащенный в другой канал — продолжает играть там.
+- **Интернет-радио** — 11 станций, `!lofi` включает Lo-Fi Hip Hop 24/7.
+- **Чистый чат** — одно сообщение на действие, без ошибок прав и BBCode; команды других ботов шлюз не трогает. Работают префиксы `!` и `/`.
+- **TeamSpeak 6 и 3** — обычный ServerQuery (`10011`) и SSH-ServerQuery (`10022`, единственный вариант в TeamSpeak 6); порт локального сервера установщик находит сам.
+- **Самопроверка** — пароль, токен и доступность Яндекс.Музыки проверяются при вводе, `vibespeak check` — в любой момент.
+
+---
+
+## Команды
+
+| Команда | Алиасы | Что делает |
 |---|---|---|
 | `!play <название>` | `!p`, `!плей`, `!играй` | Включить песню (если музыка уже играет — добавить в очередь) |
-| `!play <ссылка>` | `!p <ссылка>` | Трек, альбом, исполнитель или плейлист (плейлисты — в случайном порядке 🔀) |
+| `!play <ссылка>` | `!p <ссылка>` | Трек, альбом, исполнитель или плейлист Яндекс.Музыки |
 | `!queue` | `!q`, `!очередь` | Очередь, время трека и статус повтора |
-| `!shuffle` | `!шаффл`, `!перемешать`, `!mix` | Перемешать очередь 🔀 |
-| `!loop` | `!repeat`, `!повтор` | Включить / выключить повтор текущего трека |
-| `!skip` | `!next`, `!скип`, `!дальше` | Следующий трек из очереди |
-| `!remove <номер>` | `!del <номер>`, `!удалить` | Удалить трек из очереди (например, `!remove 2`) |
+| `!skip` | `!next`, `!скип`, `!дальше` | Следующий трек |
+| `!remove <номер>` | `!del`, `!удалить` | Удалить трек из очереди |
+| `!shuffle` | `!mix`, `!перемешать` | Перемешать очередь |
 | `!clear` | `!очистить` | Очистить очередь (текущий трек доиграет) |
-| `!bot add` | `!bot new`, `!bot +` | Позвать временного бота в ваш канал |
-| `!bot remove` | `!bot kick`, `!bot del` | Отпустить временного бота из вашего канала |
-| `!bot list` | `!боты`, `!bots` | Активные боты, их каналы и статусы |
-| `!radio` | `!r`, `!радио` | Список радиостанций |
-| `!radio <1..11>` | `!r <1..11>` | Включить радиостанцию (например, `!radio 1`) |
-| `!lofi` | `!лофи` | Круглосуточный Lo-Fi Hip Hop (станция #1) |
+| `!loop` | `!repeat`, `!повтор` | Повтор текущего трека |
 | `!pause` | `!пауза`, `!resume` | Пауза / продолжить |
 | `!stop` | `!s`, `!стоп` | Остановить музыку и очистить очередь |
-| `!volume <0..100>` | `!vol`, `!громкость` | Громкость (`!vol` без числа — текущая) |
-| `!song` | `!np`, `!трек`, `!песня` | Текущий трек, время и очередь |
-| `!commands` | `!help`, `!помощь` | Справка по всем командам |
+| `!volume <0..100>` | `!vol`, `!громкость` | Громкость (без числа — текущая) |
+| `!song` | `!np`, `!трек` | Что играет сейчас |
+| `!radio [номер]` | `!r`, `!радио` | Список радиостанций или включить станцию |
+| `!lofi` | `!лофи` | Lo-Fi Hip Hop 24/7 |
+| `!bot add` | `!bot new`, `!bot +` | Позвать временного бота в ваш канал |
+| `!bot remove` | `!bot kick`, `!bot del` | Отпустить временного бота |
+| `!bot list` | `!bots`, `!боты` | Активные боты, их каналы и статус |
+| `!help` | `!commands`, `!помощь` | Справка по командам |
 
----
-
-## 📻 Радиостанции (`!radio <номер>`)
+<details>
+<summary><b>Радиостанции</b> (<code>!radio &lt;номер&gt;</code>)</summary>
 
 | Номер | Станция | Жанр |
 |:---:|---|---|
-| **`!radio 1`** | **Hunter FM Lo-Fi Hip Hop** | Lo-Fi для отдыха и учёбы (24/7) |
-| **`!radio 2`** | **FluxFM Chillhop HQ** | Берлинский Chillhop & Beats |
-| **`!radio 3`** | **Lo-Fi Girl 24/7** | Классический Lo-Fi Hip Hop |
-| **`!radio 4`** | **Nightride Chillsynth** | Синтвейв, ретровейв, чиллвейв |
-| **`!radio 5`** | **Radio Record** | Танцевальная музыка & EDM |
-| **`!radio 6`** | **DFM** | Клубная и танцевальная музыка |
-| **`!radio 7`** | **Europa Plus** | Мировые и российские хиты |
-| **`!radio 8`** | **Energy NRJ** | Молодёжные хиты |
-| **`!radio 9`** | **Relax FM** | Лаунж, эмбиент, чиллаут |
-| **`!radio 10`**| **Наше Радио** | Русский рок |
-| **`!radio 11`**| **Маруся FM** | Современная русская поп-музыка |
+| 1 | Hunter FM Lo-Fi Hip Hop | Lo-Fi для отдыха и учёбы, 24/7 |
+| 2 | FluxFM Chillhop HQ | Chillhop и биты |
+| 3 | Lo-Fi Girl 24/7 | Классический Lo-Fi Hip Hop |
+| 4 | Nightride Chillsynth | Синтвейв, чиллвейв |
+| 5 | Radio Record | Танцевальная музыка, EDM |
+| 6 | DFM | Клубная музыка |
+| 7 | Europa Plus | Мировые и российские хиты |
+| 8 | Energy NRJ | Молодёжные хиты |
+| 9 | Relax FM | Лаунж, эмбиент |
+| 10 | Наше Радио | Русский рок |
+| 11 | Маруся FM | Русская поп-музыка |
+
+</details>
 
 ---
 
-## 🔑 Полные треки (без лимита 30 секунд)
+## Полные треки: токен Яндекс.Музыки
 
-Без авторизации Яндекс.Музыка отдаёт только 30-секундные отрывки. Для полных треков нужен токен аккаунта Яндекс.
+Без авторизации Яндекс.Музыка отдаёт только 30-секундные отрывки.
 
-1. Откройте страницу авторизации: 👉 **[получить токен Яндекс.Музыки](https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d)**
-2. Войдите в аккаунт Яндекс и нажмите **«Войти»** / **«Разрешить»**.
-3. В адресной строке появится адрес вида `https://music.yandex.ru/#access_token=y0_AgAAAA...&token_type=bearer&expires_in=...`
-4. Скопируйте токен (начинается на `y0_`) или весь адрес целиком — шлюз сам извлечёт токен.
-5. Вставьте его, когда установщик спросит. Позже: `vibespeak token` (Linux и Windows) или переменная окружения `YANDEX_MUSIC_TOKEN=y0_...`.
+1. Откройте [страницу авторизации Яндекса](https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d) и войдите в аккаунт.
+2. Браузер перейдёт на адрес вида `https://music.yandex.ru/#access_token=y0_AgAAAA...&token_type=bearer&...`.
+3. Скопируйте токен (начинается с `y0_`) или весь адрес — шлюз сам извлечёт токен.
+4. Вставьте его, когда установщик спросит. Позже: `vibespeak token`.
 
-Установщик проверит токен и покажет аккаунт и наличие Яндекс Плюс. Если токен устареет, бот напишет об этом в лог и продолжит работать в режиме отрывков.
+Установщик проверит токен и покажет аккаунт и наличие Яндекс Плюс.
 
-> 🌍 **Регион.** Яндекс.Музыка работает не во всех странах. С сервера за пределами её региона Яндекс отвечает ошибкой **451** (например, с серверов в США — это видно в автотестах). Установщик это обнаружит и предложит прокси в стране, где сервис доступен: `socks5://логин:пароль@хост:1080` или `http://хост:3128` (поле `yandex_proxy` в `bridge_config.json`). Радио работает в любой стране.
-
----
-
-## 🐧 Установка на Linux (VPS)
-
-Подключитесь к VPS по Secure Shell (SSH) под `root` и выполните:
-
-```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/Roskud/teamspeak6-music-bot/main/debian-vps/install.sh)"
-```
-
-Либо из клона репозитория: `git clone https://github.com/Roskud/teamspeak6-music-bot.git && sudo bash teamspeak6-music-bot/debian-vps/install.sh`.
-
-Что делает установщик:
-1. Ставит пакеты (ffmpeg, libopus, Python), окружение Python и TS3AudioBot для вашего процессора; для .NET Core 3.1 при необходимости — `libssl1.1`.
-2. Спрашивает и **проверяет** подключение:
-   * **адрес сервера TeamSpeak** — Enter, если сервер на этом же VPS;
-   * **порты** — голосовой (`9987`) и ServerQuery: локальный сервер он найдёт сам (`10011` — TeamSpeak 3, `10022` — SSH-ServerQuery TeamSpeak 6);
-   * **пароль `serveradmin`** — пробует войти и при ошибке переспрашивает;
-   * **токен Яндекс.Музыки** и доступность сервиса из вашей страны (см. «Регион»).
-3. Создаёт службу `systemd` и утилиту `vibespeak`, запускает бота и показывает, подключился ли шлюз и зашёл ли бот на сервер.
-
-Повторный запуск (или `vibespeak update`) обновляет бота и **сохраняет настройки**: адрес, пароль, токен и идентичность бота (выданные боту группы на сервере не теряются).
-
-> Если сервер TeamSpeak на **другом** хосте, добавьте IP вашего VPS в `query_ip_allowlist.txt` (в старых версиях — `query_ip_whitelist.txt`) на сервере TeamSpeak: иначе защита от флуда ServerQuery может временно заблокировать шлюз.
-
-**Без вопросов** (автоматизация, Ansible, cloud-init) — задайте переменные:
-```bash
-sudo VIBESPEAK_NONINTERACTIVE=1 VIBESPEAK_QUERY_PASSWORD='пароль' VIBESPEAK_TOKEN='y0_...' bash install.sh
-```
-Также: `VIBESPEAK_HOST`, `VIBESPEAK_VOICE_PORT`, `VIBESPEAK_QUERY_PORT`, `VIBESPEAK_YANDEX_PROXY`, `VIBESPEAK_BRANCH`.
-
-> 📖 Подробнее и решение проблем: [debian-vps/README.md](debian-vps/README.md)
+> [!IMPORTANT]
+> **Регион.** Яндекс.Музыка работает не во всех странах. С сервера за пределами её региона Яндекс отвечает ошибкой **451** (например, с серверов в США). Установщик это обнаружит и предложит прокси в стране, где сервис доступен: `socks5://логин:пароль@хост:1080` или `http://хост:3128` (поле `yandex_proxy` в `bridge_config.json`). Радио работает в любой стране.
 
 ---
 
-## 🪟 Установка на Windows
+## Установка подробно
 
-1. [Скачайте архив проекта](https://github.com/Roskud/teamspeak6-music-bot/archive/refs/heads/main.zip) и распакуйте в любую папку, например `C:\VibeSpeak`.
-2. Запустите **`install.bat`**. Установщик:
-   * предложит перезапуститься с правами администратора — тогда бот будет стартовать вместе с Windows даже без входа в систему (без прав — при входе пользователя);
-   * скачает TS3AudioBot, портативный Python (используется только ботом, систему не меняет) и ffmpeg — около 130 МБ;
-   * найдёт сервер TeamSpeak на этом компьютере или спросит адрес, проверит пароль `serveradmin` и токен Яндекс.Музыки;
-   * **если сервера TeamSpeak нет**, предложит установить бесплатный TeamSpeak 3: сам задаст пароль ServerQuery и выдаст ключ администратора `token=...` (введите его в клиенте TeamSpeak: «Права» → «Использовать ключ привилегий»; ключ сохранится в `server\credentials.txt`).
-3. Готово — бот на сервере, автозапуск включён (задача «VibeSpeak» в Планировщике заданий).
+### Linux (VPS)
 
-Управление — `vibespeak.bat` в папке бота (команды те же, что на Linux):
-```bat
-vibespeak status
-vibespeak logs
-vibespeak check
-vibespeak restart
-vibespeak config
-vibespeak token
-vibespeak update
-```
-`start.bat` запускает бота в окне с логом (если автозапуск не нужен). Логи: `bot\logs\bridge.log` (шлюз), `bot\logs\ts3audiobot_*.log` (TS3AudioBot).
+Подойдёт VPS с Debian 10–12 или Ubuntu 20.04–26.04 на x86_64, ARM64 или ARMv7: хватает одного ядра и 512 МБ–1 ГБ памяти.
 
-Без вопросов: `powershell -ExecutionPolicy Bypass -File windows\install.ps1 -NonInteractive -QueryPassword "пароль" -Token "y0_..." -Autostart yes` (локальный сервер: `-LocalServer yes -AcceptTeamSpeakLicense`).
+1. Ставит пакеты (ffmpeg, libopus, Python), окружение Python и пользователя службы `ts3bot`.
+2. Спрашивает и проверяет подключение: адрес сервера (Enter — сервер на этом же VPS), порты, пароль `serveradmin`, токен Яндекс.Музыки и регион.
+3. По версии сервера выбирает TS3AudioBot: 0.12.0 для TeamSpeak 3, сборку nightly для TeamSpeak 6.
+4. Создаёт службу `systemd` и команду `vibespeak`, запускает бота и показывает, подключился ли шлюз и зашёл ли бот на сервер.
+
+Повторный запуск (или `vibespeak update`) обновляет бота и сохраняет настройки: адрес, пароль, токен и идентичность бота — выданные ему на сервере группы не теряются. Подробности и решение проблем — в [debian-vps/README.md](debian-vps/README.md).
+
+| Переменная | Значение |
+|---|---|
+| `VIBESPEAK_NONINTERACTIVE=1` | Не задавать вопросов |
+| `VIBESPEAK_HOST`, `VIBESPEAK_VOICE_PORT`, `VIBESPEAK_QUERY_PORT` | Адрес сервера, голосовой порт, порт ServerQuery |
+| `VIBESPEAK_QUERY_PASSWORD` | Пароль `serveradmin` |
+| `VIBESPEAK_TOKEN`, `VIBESPEAK_YANDEX_PROXY` | Токен и прокси для Яндекс.Музыки |
+| `VIBESPEAK_AUDIOBOT` | `stable` или `nightly` — принудительно выбрать сборку TS3AudioBot |
+| `VIBESPEAK_BRANCH` | Ветка репозитория, из которой брать файлы |
+
+> [!WARNING]
+> Если сервер TeamSpeak на **другом** хосте, добавьте IP бота в `query_ip_allowlist.txt` сервера TeamSpeak (в старых версиях — `query_ip_whitelist.txt`), иначе защита от флуда ServerQuery может временно заблокировать шлюз. Порт ServerQuery (`10011` или `10022`) должен быть открыт в фаерволе.
+
+### Windows
+
+<img src="assets/install-windows.png" alt="Установка на Windows вместе с локальным сервером TeamSpeak 3" width="920"/>
+
+1. [Скачайте архив](https://github.com/Roskud/teamspeak6-music-bot/archive/refs/heads/main.zip), распакуйте и запустите `install.bat`.
+2. Установщик предложит права администратора — тогда бот будет стартовать вместе с Windows даже без входа в систему (без прав — при входе пользователя).
+3. Скачает TS3AudioBot, портативный Python (используется только ботом и систему не меняет) и ffmpeg — около 130 МБ.
+4. Найдёт сервер TeamSpeak на этом компьютере или спросит адрес. Если сервера нет, предложит поставить бесплатный TeamSpeak 3: сам задаст пароль ServerQuery и выдаст ключ администратора (в клиенте: «Права» → «Использовать ключ привилегий»; ключ сохраняется в `server\credentials.txt`).
+
+`start.bat` запускает бота в окне с логом, если автозапуск не нужен. Логи: `bot\logs\bridge.log` (шлюз) и `bot\logs\ts3audiobot_*.log`.
+
+| Параметр `windows\install.ps1` | Значение |
+|---|---|
+| `-NonInteractive` | Не задавать вопросов |
+| `-ServerHost`, `-VoicePort`, `-QueryPort`, `-QueryPassword` | Подключение к серверу TeamSpeak |
+| `-Token`, `-YandexProxy` | Токен и прокси для Яндекс.Музыки |
+| `-AudioBot stable` / `nightly` | Принудительно выбрать сборку TS3AudioBot |
+| `-Autostart yes` / `no` | Автозапуск через Планировщик заданий |
+| `-LocalServer yes -AcceptTeamSpeakLicense` | Поставить локальный сервер TeamSpeak 3 |
+| `-NoStart` | Не запускать бота после установки |
+
+### TeamSpeak 6
+
+- В TeamSpeak 6 есть только SSH-ServerQuery, и по умолчанию он выключен. Включите его параметром `--query-ssh-enable` или переменной `TSSERVER_QUERY_SSH_ENABLED=1` (в Docker — в `environment`). Порт — `10022`.
+- Пароль `serveradmin` сервер печатает при первом запуске; задать свой можно параметром `--query-admin-password` (`TSSERVER_QUERY_ADMIN_PASSWORD`).
+- TS3AudioBot 0.12.0 к TeamSpeak 6 не подключается («Invalid license block type 8»), поэтому установщики сами ставят сборку nightly из ветки develop.
+- В автотестах на TeamSpeak 6.0.0-beta14 проходят те же проверки, что и на TeamSpeak 3: команды в канале и в личке, радио, временные боты.
 
 ---
 
-## 🩺 Проверка и решение проблем
+## Как это устроено
 
-`vibespeak check` проверяет вход в ServerQuery, работу TS3AudioBot и токен Яндекс.Музыки:
+<img src="assets/architecture.png" alt="Схема: сервер TeamSpeak, шлюз VibeSpeak, TS3AudioBot, Яндекс.Музыка и радио" width="920"/>
+
+- **Шлюз** `bot/ym_bridge.py` подключается к серверу TeamSpeak через ServerQuery, получает команды из чата, ищет музыку и управляет TS3AudioBot через его Web API.
+- **TS3AudioBot** — голосовые клиенты: основной бот и временные боты в каналах. Звук они берут из локального потока шлюза.
+- Web API (`58913`) и поток (`58925`) слушают только `127.0.0.1`.
+
+---
+
+## Управление
+
+Команда `vibespeak` на Linux и `vibespeak.bat` в папке бота на Windows:
+
+| Команда | Что делает |
+|---|---|
+| `vibespeak status` | Состояние бота |
+| `vibespeak logs` | Логи в реальном времени |
+| `vibespeak check` | Проверить ServerQuery, TS3AudioBot и токен Яндекс.Музыки |
+| `vibespeak start` / `stop` / `restart` | Запуск, остановка, перезапуск |
+| `vibespeak config` | Изменить подключение к серверу (с проверкой) |
+| `vibespeak token` | Изменить токен Яндекс.Музыки (с проверкой) |
+| `vibespeak admin-key` | Одноразовый ключ привилегий Server Admin |
+| `vibespeak update` | Обновить бота, сохранив настройки |
+| `vibespeak uninstall` | Удалить бота |
+
+---
+
+## Проверка и частые проблемы
 
 ```text
-✅ ServerQuery 127.0.0.1:10011: вход выполнен (TeamSpeak 3.13.7 Linux, протокол raw)
+$ vibespeak check
+✅ ServerQuery 127.0.0.1:10022: вход выполнен (TeamSpeak 6.0.0-beta14 Linux, протокол ssh)
 ✅ TS3AudioBot Web API: отвечает (ботов: 1)
 ✅ Яндекс.Музыка: токен принят (аккаунт ivan, Яндекс Плюс: есть)
 ```
@@ -196,33 +227,32 @@ vibespeak update
 | Признак | Причина и решение |
 |---|---|
 | `ServerQuery ... вход отклонён` | Неверный пароль `serveradmin`: `vibespeak config` |
-| `you are banned` / `нет соединения` с другим хостом | Добавьте IP бота в `query_ip_allowlist.txt` сервера TeamSpeak, откройте порт ServerQuery в фаерволе |
+| `нет соединения` с другим хостом, `you are banned` | IP бота в `query_ip_allowlist.txt` сервера TeamSpeak, порт ServerQuery открыт в фаерволе |
+| `нет соединения` с TeamSpeak 6 | SSH-ServerQuery выключен: запустите сервер с `--query-ssh-enable` |
+| Бот не заходит на TeamSpeak 6, `Invalid license block type 8` | Нужна сборка nightly: `VIBESPEAK_AUDIOBOT=nightly vibespeak update` |
 | `ошибка 451` | Яндекс.Музыка недоступна из страны сервера: задайте `yandex_proxy` |
 | Треки по 30 секунд | Нет токена или он устарел: `vibespeak token` |
 | Команды в личке не работают | В личных сообщениях основному боту пишите через `!`, а не `/` |
-| Бот не заходит на сервер | Смотрите логи TS3AudioBot (`vibespeak logs`); на Linux установщик сам подскажет про `libopus`/`libssl1.1` |
-| Нужен доступ администратора сервера | `vibespeak admin-key` создаст одноразовый ключ привилегий Server Admin |
 
 ---
 
-## 🌐 Веб-интерфейс TS3AudioBot
+## Веб-интерфейс TS3AudioBot
 
-Веб-интерфейс и Web API слушают только `localhost:58913`: Web API даёт права администратора всем запросам с этой машины, поэтому наружу он не открыт.
-* **Windows**: откройте `http://localhost:58913`.
-* **VPS**: пробросьте порт через SSH-туннель и откройте `http://localhost:58913` у себя:
-  ```bash
-  ssh -L 58913:localhost:58913 root@IP_VPS
-  ```
+Веб-интерфейс и Web API слушают только `localhost:58913`: Web API даёт права администратора любому запросу с этой машины, поэтому наружу он не открыт. На Windows откройте `http://localhost:58913`, с VPS — через SSH-туннель:
+
+```bash
+ssh -L 58913:localhost:58913 root@IP_VPS
+```
 
 ---
 
-## ⚙️ Настройки шлюза
+## Настройки шлюза
 
-Шлюз ищет `bridge_config.json` рядом с `ym_bridge.py` (на VPS — `/opt/ts3audiobot/bridge_config.json`, его создаёт мастер установки). Все поля необязательны; переменные окружения важнее файла.
+Шлюз читает `bridge_config.json` рядом с `ym_bridge.py` (на VPS — `/opt/ts3audiobot/bridge_config.json`, его создаёт установщик). Все поля необязательны; переменные окружения важнее файла.
 
 | Поле `bridge_config.json` | Переменная окружения | По умолчанию | Значение |
 |---|---|---|---|
-| `host` | `TS3_SERVER_HOST` | адрес из `bot.toml` или `127.0.0.1` | Адрес сервера TeamSpeak |
+| `host` | `TS3_SERVER_HOST` | из `bot.toml` или `127.0.0.1` | Адрес сервера TeamSpeak |
 | `voice_port` | `TS3_VOICE_PORT` | `9987` | Голосовой порт (для временных ботов) |
 | `query_port` | `TS3_QUERY_PORT` | `10011` | Порт ServerQuery |
 | `query_protocol` | `TS3_QUERY_PROTOCOL` | `auto` | `raw`, `ssh` или `auto` (SSH для порта 10022) |
@@ -230,58 +260,47 @@ vibespeak update
 | `query_password` | `TS3_QUERY_PASSWORD` | из `server/credentials.txt` | Пароль ServerQuery |
 | `server_id` | `TS3_SERVER_ID` | `1` | Номер виртуального сервера |
 | `max_temp_bots` | — | `3` | Сколько временных ботов можно позвать одновременно |
-| `yandex_proxy` | `YANDEX_MUSIC_PROXY` | — | Прокси для Яндекс.Музыки (`socks5://...` или `http://...`) |
-| `local_server` | — | `false` | Windows: запускать локальный сервер TeamSpeak из `server\` вместе с ботом |
+| `yandex_proxy` | `YANDEX_MUSIC_PROXY` | — | Прокси для Яндекс.Музыки |
+| `local_server` | — | `false` | Windows: запускать локальный сервер TeamSpeak вместе с ботом |
 | `stream_port` | `TS3_STREAM_PORT` | `58925` | Локальный порт потоков шлюза |
 | `audiobot_api_port` | `TS3AB_API_PORT` | `58913` | Порт Web API TS3AudioBot |
 
-Пример: `{"host": "127.0.0.1", "query_port": 10011, "query_password": "пароль", "max_temp_bots": 5}`.
+---
+
+## Безопасность
+
+- Пароли, токены и ключи не хранятся в репозитории: `server/credentials.txt`, `bot/yandex_token.txt`, `bridge_config.json` и `bot/bots/default/bot.toml` (в него TS3AudioBot записывает ключ идентичности бота) указаны в `.gitignore`. В репозитории только шаблоны `*.example.*`.
+- Web API TS3AudioBot доступен только локально. Не открывайте его в сеть с правилом `isapi` в `rights.toml`: оно даёт права администратора любому анонимному запросу.
+- Чтобы пользователи не могли перетащить или кикнуть основного бота, выдайте ему группу с повышенными `i_client_needed_move_power`, `i_client_needed_kick_from_channel_power` и `i_client_needed_kick_from_server_power`.
+- На VPS `bridge_config.json` и `yandex_token.txt` доступны только пользователю службы (`chmod 600`).
 
 ---
 
-## 🛡️ Безопасность
+## Разработка
 
-* Пароли, токены и ключи не хранятся в репозитории: `server/credentials.txt`, `bot/yandex_token.txt`, `bridge_config.json` и `bot/bots/default/bot.toml` (TS3AudioBot записывает в него ключ идентичности бота) указаны в `.gitignore`. В репозитории — только шаблоны `*.example.*`.
-* Web API TS3AudioBot доступен только локально (`hosts = ["localhost"]` в `ts3audiobot.toml`). Не открывайте его в сеть с правилом `isapi` в `rights.toml`: оно даёт права администратора любому анонимному запросу.
-* Чтобы обычные пользователи не могли перетащить или кикнуть основного бота, выдайте ему на сервере группу с повышенными правами `i_client_needed_move_power`, `i_client_needed_kick_from_channel_power` и `i_client_needed_kick_from_server_power`.
-* На VPS `bridge_config.json` и `yandex_token.txt` доступны только пользователю службы (`chmod 600`).
-
----
-
-## 🧪 Разработка и тесты
-
-* **Модульные и сквозные тесты** — настоящий шлюз против имитаций ServerQuery TeamSpeak, Web API TS3AudioBot и Яндекс.Музыки (сеть и сервер TeamSpeak не нужны):
-  ```bash
-  python -m unittest discover -s tests
-  ```
-* **Живые тесты** (`.github/workflows/e2e.yml`, `tests/e2e_live.py`) — на каждый push GitHub Actions поднимает настоящий сервер TeamSpeak 3 на Ubuntu и Windows, ставит бота установщиками и проверяет его командами из чата.
-
----
-
-## 📂 Структура проекта
-
+```bash
+python -m unittest discover -s tests   # шлюз против имитаций TeamSpeak, TS3AudioBot и Яндекс.Музыки
+node scripts/render_assets.js          # перерисовать картинки README из docs/mockup (Playwright)
 ```
-├── install.bat                   # Установка на Windows (двойной щелчок)
-├── start.bat                     # Запуск на Windows в окне с логом
-├── vibespeak.bat                 # Управление ботом на Windows
-├── windows/                      # Установщик и запуск для Windows (PowerShell)
-├── debian-vps/                   # Установка на Linux: install.sh, служба systemd, конфигурация
-├── bot/
-│   ├── ym_bridge.py              # Шлюз: команды, Яндекс.Музыка, радио, очередь, мульти-боты, диагностика
-│   ├── ts3audiobot.toml          # Конфигурация TS3AudioBot (Windows)
-│   ├── rights.toml               # Права TS3AudioBot (общие)
-│   ├── NLog.config               # Логи TS3AudioBot (общие)
-│   ├── bots/default/bot.example.toml  # Шаблон основного бота
-│   └── yandex_token.example.txt  # Шаблон файла токена
-├── server/credentials.example.txt # Шаблон пароля локального сервера TeamSpeak (Windows)
-├── tests/                        # Тесты (модульные, сквозные и живые)
-└── requirements.txt              # Python-зависимости шлюза
-```
+
+Живые тесты (`.github/workflows/e2e.yml`, `tests/e2e_live.py`) на каждый push ставят бота настоящими установщиками на чистые Ubuntu и Windows рядом с настоящими серверами TeamSpeak 3 и TeamSpeak 6 и проверяют его командами из чата: каналы, личные сообщения, воспроизведение радио, временных ботов и чистую остановку.
+
+| Путь | Что там |
+|---|---|
+| `install.bat`, `start.bat`, `vibespeak.bat` | Установка, запуск в окне и управление на Windows |
+| `windows/` | Установщик и запуск для Windows (PowerShell) |
+| `debian-vps/` | Установщик для Linux, служба `systemd`, конфигурация |
+| `bot/ym_bridge.py` | Шлюз: команды, Яндекс.Музыка, радио, очередь, временные боты, диагностика |
+| `bot/*.toml`, `bot/NLog.config` | Конфигурация TS3AudioBot |
+| `tests/` | Модульные, сквозные и живые тесты |
+| `docs/mockup/`, `assets/` | Исходники и готовые картинки README |
 
 TS3AudioBot, ffmpeg, Python и сервер TeamSpeak в репозитории не хранятся: установщики скачивают их с официальных сайтов.
 
 ---
 
-## 📜 Лицензия
+## Лицензия
 
-Проект распространяется под лицензией **GNU General Public License v3.0 (GPL-3.0)** — полный текст в файле [LICENSE](LICENSE).
+Проект распространяется под лицензией [GNU GPL v3.0](LICENSE).
+
+Проект не связан с TeamSpeak Systems и Яндексом и не одобрен ими; названия TeamSpeak и Яндекс.Музыка принадлежат их правообладателям. TS3AudioBot — отдельный проект с собственной лицензией.

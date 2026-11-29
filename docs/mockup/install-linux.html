@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="base.css">
+<style>
+  pre { padding: 16px 20px 20px; font-family: "JetBrains Mono", "Noto Color Emoji", monospace; font-size: 12.5px; line-height: 1.62; color: #d6dbe6; white-space: pre-wrap; }
+  .p { color: var(--green); } .c { color: var(--text); font-weight: 600; }
+  .y { color: var(--yellow); } .g { color: var(--green); } .b { color: var(--blue); } .cy { color: var(--cyan); }
+  .d { color: var(--faint); } .in { color: var(--text); background: #232a3a; border-radius: 3px; padding: 0 3px; }
+</style>
+</head>
+<body>
+<div class="frame">
+  <div class="window">
+    <div class="titlebar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="title">root@vps: ~</span></div>
+<pre><span class="p">root@vps:~#</span> <span class="c">bash -c "$(curl -fsSL https://raw.githubusercontent.com/Roskud/teamspeak6-music-bot/main/debian-vps/install.sh)"</span>
+<span class="b">================================================================</span>
+<span class="g">  🎵 Установка Музыкального Бота VibeSpeak для TeamSpeak 6 / 3</span>
+<span class="b">================================================================</span>
+<span class="y">[1/6] Установка системных пакетов...</span>
+<span class="y">[2/6] Пользователь ts3bot и каталог /opt/ts3audiobot...</span>
+<span class="y">[3/6] Виртуальное окружение Python (yandex-music, paramiko)...</span>
+<span class="y">[4/6] Конфигурация и модули VibeSpeak...</span>
+Адрес TeamSpeak сервера [127.0.0.1]: <span class="in">⏎</span>
+Голосовой порт TeamSpeak [9987]: <span class="in">⏎</span>
+Найден локальный ServerQuery на порту 10022.
+Порт ServerQuery [10022]: <span class="in">⏎</span>
+Пароль serveradmin [ввод скрыт]: <span class="in">••••••••</span>
+Проверка подключения к ServerQuery 127.0.0.1:10022...
+✅ ServerQuery 127.0.0.1:10022: вход выполнен (TeamSpeak 6.0.0-beta14 Linux, протокол ssh)
+Токен Яндекс.Музыки (весь адрес или y0_...) [Enter — пропустить]: <span class="in">••••••••</span>
+Проверка доступа к Яндекс.Музыке...
+✅ Яндекс.Музыка: токен принят (аккаунт ivan, Яндекс Плюс: есть)
+Сервер TeamSpeak 6.0.0-beta14: нужна сборка TS3AudioBot nightly (0.12 к TeamSpeak 6 не подключается).
+<span class="y">[5/6] TS3AudioBot (nightly)...</span>
+<span class="y">[6/6] Служба systemd...</span>
+Проверка запуска (до 60 секунд)...
+<span class="g">================================================================</span>
+<span class="g">  🎉 Установка VibeSpeak завершена (сервер: 127.0.0.1)</span>
+<span class="g">================================================================</span>
+<span class="g">✅ Шлюз подключился к ServerQuery и принимает команды</span>
+<span class="g">✅ Бот 🎵 VibeSpeak зашёл на сервер TeamSpeak</span>
+
+Напишите в чат канала: <span class="cy">!play Король и Шут Лесник</span>  или  <span class="cy">!help</span></pre>
+  </div>
+</div>
+</body>
+</html>

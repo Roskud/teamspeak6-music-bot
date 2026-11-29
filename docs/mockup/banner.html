@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="base.css">
+<style>
+  .banner {
+    position: relative;
+    height: 300px;
+    padding: 44px 48px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background:
+      radial-gradient(520px 300px at 88% 10%, rgba(245, 165, 36, 0.20), transparent 70%),
+      radial-gradient(460px 260px at 8% 110%, rgba(91, 156, 255, 0.16), transparent 70%),
+      linear-gradient(180deg, #11151d, #0c0f15);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+  }
+  .banner::after {  /* faint grid */
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 18px;
+    background-image:
+      linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px);
+    background-size: 28px 28px;
+    pointer-events: none;
+  }
+  .left { position: relative; z-index: 1; max-width: 470px; }
+  .brand { display: flex; align-items: center; gap: 16px; }
+  .brand .emblem { width: 58px; height: 58px; }
+  .wordmark { font-family: "Inter Display", "Inter", sans-serif; font-size: 50px; font-weight: 800; letter-spacing: -1.5px; }
+  .tagline { margin-top: 16px; font-size: 21px; line-height: 1.35; color: #c9cfdc; font-weight: 500; }
+  .tagline b { color: var(--text); font-weight: 700; }
+  .chips { margin-top: 22px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: rgba(26, 31, 43, 0.85);
+    color: #cfd5e2;
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .card {
+    position: relative;
+    z-index: 1;
+    width: 330px;
+    padding: 18px;
+    border-radius: 16px;
+    background: rgba(20, 24, 33, 0.92);
+    border: 1px solid var(--border);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  }
+  .card .label { font-size: 12px; color: var(--muted); letter-spacing: 0.4px; text-transform: uppercase; font-weight: 600; }
+  .track { margin-top: 14px; display: flex; gap: 14px; align-items: center; }
+  .cover {
+    width: 64px; height: 64px; border-radius: 12px; flex: none;
+    background:
+      radial-gradient(circle at 50% 50%, #0d1016 0 7px, transparent 8px),
+      repeating-radial-gradient(circle at 50% 50%, #1b1f29 0 2px, #252b38 2px 4px);
+    border: 1px solid var(--border);
+    position: relative;
+  }
+  .cover::after {
+    content: ""; position: absolute; inset: 22px; border-radius: 50%;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    box-shadow: 0 0 0 4px #0d1016 inset;
+  }
+  .title { font-size: 18px; font-weight: 700; }
+  .artist { margin-top: 3px; font-size: 14px; color: var(--muted); }
+  .progress { margin-top: 16px; height: 5px; border-radius: 3px; background: #2a3142; overflow: hidden; }
+  .progress i { display: block; width: 38%; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+  .times { margin-top: 7px; display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+  .cmds { margin-top: 14px; display: flex; gap: 6px; }
+  .cmds span {
+    padding: 4px 8px; border-radius: 6px; background: var(--surface-2); color: #d5dbe8;
+    font-family: "JetBrains Mono", monospace; font-size: 12px;
+  }
+  .queue { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 13px; color: var(--muted);
+           display: flex; justify-content: space-between; white-space: nowrap; }
+  .queue b { color: var(--text); font-weight: 600; }
+  .eq { display: inline-flex; gap: 3px; align-items: flex-end; height: 14px; margin-right: 8px; vertical-align: -2px; }
+  .eq i { width: 3px; border-radius: 2px; background: var(--green); }
+</style>
+</head>
+<body>
+<div class="frame">
+  <div class="banner">
+    <div class="left">
+      <div class="brand">
+        <span class="emblem">
+          <svg width="30" height="30" viewBox="0 0 30 30" fill="#fff">
+            <rect x="3" y="11" width="4" height="12" rx="2"/>
+            <rect x="10" y="5" width="4" height="22" rx="2"/>
+            <rect x="17" y="9" width="4" height="15" rx="2"/>
+            <rect x="24" y="14" width="4" height="8" rx="2"/>
+          </svg>
+        </span>
+        <span class="wordmark">VibeSpeak</span>
+      </div>
+      <p class="tagline">Музыкальный бот для <b>TeamSpeak&nbsp;6</b> и&nbsp;<b>TeamSpeak&nbsp;3</b> — на&nbsp;Linux и&nbsp;Windows</p>
+      <div class="chips">
+        <span class="chip">Яндекс.Музыка</span>
+        <span class="chip">Очередь и плейлисты</span>
+        <span class="chip">Временные боты в каналах</span>
+        <span class="chip">Радио 24/7</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="label"><span class="eq"><i style="height:7px"></i><i style="height:14px"></i><i style="height:10px"></i></span>Сейчас играет · канал «Общий»</div>
+      <div class="track">
+        <div class="cover"></div>
+        <div>
+          <div class="title">Лесник</div>
+          <div class="artist">Король и Шут · Яндекс.Музыка</div>
+        </div>
+      </div>
+      <div class="progress"><i></i></div>
+      <div class="times"><span>1:12</span><span>3:11</span></div>
+      <div class="cmds"><span>!skip</span><span>!pause</span><span>!queue</span><span>!loop</span></div>
+      <div class="queue"><span>Далее: <b>КИНО — Группа крови</b></span><span>+10</span></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

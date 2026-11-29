@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="base.css">
+<style>
+  .frame { padding: 0; }
+  .app { display: flex; height: 520px; }
+  .window { height: 520px; }
+
+  /* channel tree */
+  .tree { width: 268px; flex: none; background: #11141b; border-right: 1px solid var(--border); display: flex; flex-direction: column; }
+  .server { padding: 16px 16px 14px; border-bottom: 1px solid var(--border); }
+  .server .name { font-weight: 700; font-size: 15px; }
+  .server .meta { margin-top: 3px; font-size: 12px; color: var(--muted); }
+  .channels { padding: 10px 8px; }
+  .channel { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 8px; color: var(--muted); font-size: 14px; font-weight: 600; }
+  .channel.active { background: var(--surface); color: var(--text); }
+  .channel svg { flex: none; }
+  .user { display: flex; align-items: center; gap: 9px; padding: 5px 8px 5px 30px; font-size: 13.5px; color: #c5cbd8; }
+  .user .avatar { width: 24px; height: 24px; font-size: 11px; }
+  .user .avatar.talking { box-shadow: 0 0 0 2px #11141b, 0 0 0 4px var(--green); }
+  .user .sub { display: block; font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+  .tag { margin-left: 6px; padding: 1px 5px; border-radius: 4px; background: rgba(245,165,36,0.16); color: var(--accent); font-size: 10px; font-weight: 700; letter-spacing: .4px; vertical-align: 1px; }
+  .note { color: var(--accent); }
+
+  /* chat */
+  .chat { flex: 1; display: flex; flex-direction: column; background: var(--panel); min-width: 0; }
+  .chat-head { height: 54px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 20px; border-bottom: 1px solid var(--border); }
+  .chat-head .name { font-weight: 700; font-size: 15px; }
+  .chat-head .meta { font-size: 13px; color: var(--muted); }
+  .messages { flex: 1; padding: 16px 20px 6px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; }
+  .msg { display: flex; gap: 12px; }
+  .msg .avatar { width: 36px; height: 36px; font-size: 14px; margin-top: 2px; }
+  .msg .head { display: flex; align-items: baseline; gap: 8px; }
+  .msg .who { font-weight: 700; font-size: 14px; }
+  .msg .time { font-size: 11.5px; color: var(--faint); }
+  .msg .text { margin-top: 3px; font-size: 14px; line-height: 1.5; color: #d9dee9; white-space: pre-wrap; }
+  .msg .text .cmd { font-family: "JetBrains Mono", monospace; font-size: 13px; color: var(--text); background: var(--surface-2); padding: 1px 6px; border-radius: 5px; }
+  .msg.bot .who { color: var(--accent); }
+  .composer { margin: 8px 20px 18px; height: 44px; flex: none; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); display: flex; align-items: center; padding: 0 14px; color: var(--faint); font-size: 14px; }
+
+  .a1 { background: #5b7cfa; } .a2 { background: #d9629a; } .a3 { background: #3aa57a; }
+  .bot-av { background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+</style>
+</head>
+<body>
+<div class="frame">
+  <div class="window">
+    <div class="app">
+      <aside class="tree">
+        <div class="server">
+          <div class="name">Мой сервер TeamSpeak</div>
+          <div class="meta">TeamSpeak 6 · 5 участников</div>
+        </div>
+        <div class="channels">
+          <div class="channel active">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 6h10M3 10h10M6.5 2.5 5 13.5M11 2.5 9.5 13.5"/></svg>
+            Общий
+          </div>
+          <div class="user"><span class="avatar a1 talking">А</span>Алексей</div>
+          <div class="user"><span class="avatar a2">М</span>Мария</div>
+          <div class="user">
+            <span class="avatar bot-av">
+              <svg width="13" height="13" viewBox="0 0 30 30" fill="#fff"><rect x="3" y="11" width="4" height="12" rx="2"/><rect x="10" y="5" width="4" height="22" rx="2"/><rect x="17" y="9" width="4" height="15" rx="2"/><rect x="24" y="14" width="4" height="8" rx="2"/></svg>
+            </span>
+            <span>VibeSpeak<span class="tag">BOT</span><span class="sub"><span class="note">♪</span> Король и Шут — Лесник</span></span>
+          </div>
+
+          <div class="channel" style="margin-top:6px">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 6h10M3 10h10M6.5 2.5 5 13.5M11 2.5 9.5 13.5"/></svg>
+            Игровая
+          </div>
+          <div class="user"><span class="avatar a3">Д</span>Дмитрий</div>
+          <div class="user">
+            <span class="avatar bot-av">
+              <svg width="13" height="13" viewBox="0 0 30 30" fill="#fff"><rect x="3" y="11" width="4" height="12" rx="2"/><rect x="10" y="5" width="4" height="22" rx="2"/><rect x="17" y="9" width="4" height="15" rx="2"/><rect x="24" y="14" width="4" height="8" rx="2"/></svg>
+            </span>
+            <span>VibeSpeak #2<span class="tag">BOT</span><span class="sub"><span class="note">♪</span> Радио: Hunter FM Lo-Fi</span></span>
+          </div>
+
+          <div class="channel" style="margin-top:6px">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 6h10M3 10h10M6.5 2.5 5 13.5M11 2.5 9.5 13.5"/></svg>
+            AFK
+          </div>
+        </div>
+      </aside>
+
+      <section class="chat">
+        <div class="chat-head">
+          <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="#8c94a8" stroke-width="1.6"><path d="M3 6h10M3 10h10M6.5 2.5 5 13.5M11 2.5 9.5 13.5"/></svg>
+          <span class="name">Общий</span><span class="meta">чат канала</span>
+        </div>
+        <div class="messages">
+          <div class="msg">
+            <span class="avatar a1">А</span>
+            <div><div class="head"><span class="who">Алексей</span><span class="time">21:04</span></div>
+              <div class="text"><span class="cmd">!play Король и Шут Лесник</span></div></div>
+          </div>
+          <div class="msg bot">
+            <span class="avatar bot-av"><svg width="18" height="18" viewBox="0 0 30 30" fill="#fff"><rect x="3" y="11" width="4" height="12" rx="2"/><rect x="10" y="5" width="4" height="22" rx="2"/><rect x="17" y="9" width="4" height="15" rx="2"/><rect x="24" y="14" width="4" height="8" rx="2"/></svg></span>
+            <div><div class="head"><span class="who">VibeSpeak</span><span class="time">21:04</span></div>
+              <div class="text">▶ Играет Яндекс.Музыка: Король и Шут — Лесник [03:11]</div></div>
+          </div>
+          <div class="msg">
+            <span class="avatar a2">М</span>
+            <div><div class="head"><span class="who">Мария</span><span class="time">21:05</span></div>
+              <div class="text"><span class="cmd">!play КИНО Группа крови</span></div></div>
+          </div>
+          <div class="msg bot">
+            <span class="avatar bot-av"><svg width="18" height="18" viewBox="0 0 30 30" fill="#fff"><rect x="3" y="11" width="4" height="12" rx="2"/><rect x="10" y="5" width="4" height="22" rx="2"/><rect x="17" y="9" width="4" height="15" rx="2"/><rect x="24" y="14" width="4" height="8" rx="2"/></svg></span>
+            <div><div class="head"><span class="who">VibeSpeak</span><span class="time">21:05</span></div>
+              <div class="text">➕ Добавлено в очередь (#1): КИНО — Группа крови [03:55]</div></div>
+          </div>
+          <div class="msg">
+            <span class="avatar a1">А</span>
+            <div><div class="head"><span class="who">Алексей</span><span class="time">21:06</span></div>
+              <div class="text"><span class="cmd">!queue</span></div></div>
+          </div>
+          <div class="msg bot">
+            <span class="avatar bot-av"><svg width="18" height="18" viewBox="0 0 30 30" fill="#fff"><rect x="3" y="11" width="4" height="12" rx="2"/><rect x="10" y="5" width="4" height="22" rx="2"/><rect x="17" y="9" width="4" height="15" rx="2"/><rect x="24" y="14" width="4" height="8" rx="2"/></svg></span>
+            <div><div class="head"><span class="who">VibeSpeak</span><span class="time">21:06</span></div>
+              <div class="text">🎵 ОЧЕРЕДЬ ВОСПРОИЗВЕДЕНИЯ (2 трек(ов)):
+▶ Сейчас играет: Король и Шут — Лесник [03:11] [01:12 / 03:11] (Повтор: ВЫКЛ)
+📋 Следующие в очереди (1):
+1. КИНО — Группа крови [03:55]</div></div>
+          </div>
+        </div>
+        <div class="composer">Написать в канал «Общий»…</div>
+      </section>
+    </div>
+  </div>
+</div>
+</body>
+</html>

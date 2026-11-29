@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="base.css">
+<style>
+  .canvas { position: relative; height: 430px; border-radius: 18px; border: 1px solid var(--border);
+            background: radial-gradient(600px 300px at 50% 0%, rgba(91,156,255,0.08), transparent 70%), var(--bg); }
+  svg.lines { position: absolute; inset: 0; }
+  .box { position: absolute; padding: 14px 16px; border-radius: 14px; background: var(--panel); border: 1px solid var(--border); }
+  .box h3 { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 9px; }
+  .box p { margin-top: 5px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  .box code { font-family: "JetBrains Mono", monospace; font-size: 11.5px; color: #cfd5e2; }
+  .box.main { border-color: rgba(245,165,36,0.55); box-shadow: 0 0 0 4px rgba(245,165,36,0.08); }
+  .pill { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  .label { position: absolute; font-size: 11.5px; color: #b9c0cf; background: var(--bg); padding: 2px 7px; border-radius: 6px; white-space: nowrap; }
+  .label code { font-family: "JetBrains Mono", monospace; font-size: 11px; color: var(--text); }
+</style>
+</head>
+<body>
+<div class="frame">
+  <div class="canvas">
+    <svg class="lines" width="920" height="430" viewBox="0 0 920 430">
+      <defs>
+        <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0 0 L10 5 L0 10 z" fill="#6b7489"/>
+        </marker>
+        <marker id="o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0 0 L10 5 L0 10 z" fill="#f5a524"/>
+        </marker>
+      </defs>
+      <!-- TeamSpeak <-> bridge: chat commands and answers -->
+      <path d="M238 118 H392" stroke="#6b7489" stroke-width="2" fill="none" marker-start="url(#a)" marker-end="url(#a)"/>
+      <!-- bridge -> TS3AudioBot: Web API -->
+      <path d="M490 172 V262" stroke="#6b7489" stroke-width="2" fill="none" marker-end="url(#a)"/>
+      <!-- bridge stream -> TS3AudioBot (audio) -->
+      <path d="M580 172 C 580 220, 560 230, 560 262" stroke="#f5a524" stroke-width="2" fill="none" stroke-dasharray="5 4" marker-end="url(#o)"/>
+      <!-- TS3AudioBot -> TeamSpeak: voice -->
+      <path d="M392 318 H300 C 200 318, 140 300, 140 178" stroke="#f5a524" stroke-width="2" fill="none" marker-end="url(#o)"/>
+      <!-- Yandex -> bridge -->
+      <path d="M708 92 H604" stroke="#6b7489" stroke-width="2" fill="none" marker-end="url(#a)"/>
+      <!-- radio -> bridge -->
+      <path d="M708 300 C 660 300, 640 230, 620 172" stroke="#6b7489" stroke-width="2" fill="none" marker-end="url(#a)"/>
+    </svg>
+
+    <div class="box" style="left:28px; top:64px; width:210px;">
+      <h3><span class="pill" style="background:var(--blue)"></span>Сервер TeamSpeak</h3>
+      <p>TeamSpeak 6 или 3: чат каналов, личные сообщения, голос</p>
+    </div>
+
+    <div class="box main" style="left:392px; top:52px; width:212px;">
+      <h3><span class="pill" style="background:var(--accent)"></span>Шлюз VibeSpeak</h3>
+      <p><code>bot/ym_bridge.py</code><br>команды, очередь, поиск, временные боты</p>
+    </div>
+
+    <div class="box" style="left:392px; top:262px; width:212px;">
+      <h3><span class="pill" style="background:var(--green)"></span>TS3AudioBot</h3>
+      <p>голосовые клиенты: основной бот и временные <code>#2</code>, <code>#3</code>…</p>
+    </div>
+
+    <div class="box" style="left:708px; top:46px; width:184px;">
+      <h3><span class="pill" style="background:#ff5a5f"></span>Яндекс.Музыка</h3>
+      <p>треки, альбомы, исполнители, плейлисты; токен — полные треки</p>
+    </div>
+
+    <div class="box" style="left:708px; top:258px; width:184px;">
+      <h3><span class="pill" style="background:var(--cyan)"></span>Интернет-радио</h3>
+      <p>11 станций, Lo-Fi 24/7</p>
+    </div>
+
+    <div class="label" style="left:252px; top:84px;">команды и ответы</div>
+    <div class="label" style="left:268px; top:128px;"><code>ServerQuery</code></div>
+    <div class="label" style="left:250px; top:150px;"><code>10011 · SSH 10022</code></div>
+    <div class="label" style="left:404px; top:200px;">Web API <code>:58913</code></div>
+    <div class="label" style="left:590px; top:206px; color:#f5c165;">поток MP3 <code>:58925</code></div>
+    <div class="label" style="left:200px; top:330px; color:#f5c165;">голос, Opus · UDP <code>9987</code></div>
+    <div class="label" style="left:630px; top:74px;">HTTPS</div>
+
+    <div class="label" style="left:28px; top:392px; color:var(--muted); background:transparent;">Web API и поток слушают только 127.0.0.1 — наружу открыт лишь голосовой клиент TS3AudioBot</div>
+  </div>
+</div>
+</body>
+</html>
