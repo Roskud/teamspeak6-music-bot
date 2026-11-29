@@ -62,8 +62,9 @@ esac
 step "[1/6] Установка системных пакетов..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
-apt-get install -y ffmpeg libopus0 curl ca-certificates tar python3 python3-venv \
-  || fail "Не удалось установить обязательные пакеты (ffmpeg, libopus0, python3-venv)."
+# libopus-dev: TS3AudioBot загружает «libopus.so», а эта ссылка есть только в -dev пакете
+apt-get install -y ffmpeg libopus0 libopus-dev curl ca-certificates tar python3 python3-venv \
+  || fail "Не удалось установить обязательные пакеты (ffmpeg, libopus-dev, python3-venv)."
 # Необязательные пакеты: их может не быть в некоторых выпусках
 apt-get install -y nano >/dev/null 2>&1 || true
 apt-get install -y libasound2 >/dev/null 2>&1 || apt-get install -y libasound2t64 >/dev/null 2>&1 || true
@@ -450,8 +451,11 @@ for _ in $(seq 1 60); do
   case "$journal" in *"Connected and listening"*) BRIDGE_OK=1 ;; esac
   case "$journal" in *"Main bot"*"is online"*) BOT_OK=1 ;; esac
   [ -n "$BRIDGE_OK" ] && [ -n "$BOT_OK" ] && break
-  systemctl is-active --quiet ts3audiobot || break
 done
+case "$journal" in
+  *"Couldn't find libopus"*) warn "TS3AudioBot не нашёл libopus: установите пакет libopus-dev (apt-get install libopus-dev)" ;;
+  *libssl*|*OpenSSL*)        warn "TS3AudioBot не может загрузить OpenSSL: нужен пакет libssl1.1" ;;
+esac
 
 echo ""
 echo -e "${GREEN}================================================================${NC}"
