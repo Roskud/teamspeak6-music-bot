@@ -207,6 +207,8 @@ cat > "$INSTALL_DIR/start.sh" << 'EOF'
 #!/usr/bin/env bash
 cd /opt/ts3audiobot || exit 1
 export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+# .NET 8+ (сборка nightly) без этого отказывается создавать культуру «en»: «Language not found»
+export DOTNET_SYSTEM_GLOBALIZATION_PREDEFINED_CULTURES_ONLY=0
 # TS3AudioBot создаёт новый лог-файл при каждом запуске: старые удаляем
 find /opt/ts3audiobot/logs -name 'ts3audiobot_*.log' -mtime +14 -delete 2>/dev/null || true
 
