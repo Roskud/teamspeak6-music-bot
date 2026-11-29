@@ -28,6 +28,11 @@ jobs:
           for i in $(seq 1 30); do nc -z 127.0.0.1 10011 && break; sleep 1; done
           nc -z 127.0.0.1 10011
 
+      - name: Query chat probe (baseline for TeamSpeak 6)
+        if: matrix.audiobot == 'stable'
+        timeout-minutes: 3
+        run: python3 tests/query_probe.py --password e2e-Secret --tag ts3
+
       - name: Install VibeSpeak (non-interactive)
         timeout-minutes: 8
         run: sudo VIBESPEAK_NONINTERACTIVE=1 VIBESPEAK_AUDIOBOT=${{ matrix.audiobot }} VIBESPEAK_QUERY_PASSWORD=e2e-Secret bash debian-vps/install.sh
@@ -78,11 +83,17 @@ jobs:
           cd "$TS6_DIR"
           export TSSERVER_LICENSE_ACCEPTED=accept
           nohup ./tsserver --accept-license --query-ssh-enable --query-admin-password=e2e-Secret \
-            > "$GITHUB_WORKSPACE/ts6server.log" 2>&1 &
+            --query-log-commands=1 > "$GITHUB_WORKSPACE/ts6server.log" 2>&1 &
           for i in $(seq 1 40); do nc -z 127.0.0.1 10022 && break; sleep 1; done
           cat "$GITHUB_WORKSPACE/ts6server.log" | tail -40
           ss -ltnup | grep -E 'tsserver|9987|10022|10080|10011' || true
           nc -z 127.0.0.1 10022
+
+      - name: Query chat probe (empty server)
+        timeout-minutes: 3
+        run: |
+          python3 -m venv "$RUNNER_TEMP/probe" && "$RUNNER_TEMP/probe/bin/pip" install --quiet paramiko
+          "$RUNNER_TEMP/probe/bin/python" tests/query_probe.py --port 10022 --password e2e-Secret --tag ts6
 
       - name: Install VibeSpeak (SSH ServerQuery on 10022, TS3AudioBot nightly)
         timeout-minutes: 8
@@ -90,6 +101,10 @@ jobs:
           sudo VIBESPEAK_NONINTERACTIVE=1 VIBESPEAK_AUDIOBOT=nightly VIBESPEAK_QUERY_PORT=10022 \
             VIBESPEAK_QUERY_PASSWORD=e2e-Secret bash debian-vps/install.sh
           ls -la /opt/ts3audiobot
+
+      - name: Query chat probe (bridge and TS3AudioBot online)
+        timeout-minutes: 3
+        run: sudo /opt/ts3audiobot/venv/bin/python3 tests/query_probe.py --port 10022 --password e2e-Secret --tag live
 
       - name: Live chat checks over SSH ServerQuery
         timeout-minutes: 5
@@ -99,7 +114,7 @@ jobs:
         if: always()
         run: |
           sudo journalctl -u ts3audiobot --no-pager -n 300 || true
-          tail -n 80 ts6server.log || true
+          grep -v -E 'E2EE_CA|Subject|Issuer|Valid (From|To)|Is CA|Path Length' ts6server.log | tail -n 400 || true
 
   windows-teamspeak3:
     name: windows-teamspeak3 (TS3AudioBot ${{ matrix.audiobot }})
@@ -153,6 +168,8 @@ jobs:
         if: always()
         shell: powershell
         run: |
+          Get-ChildItem bot -Exclude python | Format-Table Name, Length
+          Get-ChildItem bot\lib -Recurse -ErrorAction SilentlyContinue | Format-Table FullName, Length
           Get-ChildItem bot\logs -ErrorAction SilentlyContinue | Format-Table Name, Length
           Get-Content bot\logs\supervisor.log -Encoding UTF8 -ErrorAction SilentlyContinue
           Get-Content bot\logs\bridge.log -Tail 200 -Encoding UTF8 -ErrorAction SilentlyContinue
