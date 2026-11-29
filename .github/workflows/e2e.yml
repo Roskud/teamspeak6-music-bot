@@ -59,6 +59,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Probe TS3AudioBot nightly server (temporary)
+        continue-on-error: true
+        run: |
+          for u in \
+            https://splamy.de/api/nightly/projects/ts3ab/develop_linux_x64/download \
+            https://splamy.de/api/nightly/projects/ts3ab/develop_linux_x64 \
+            https://splamy.de/api/nightly/projects/ts3ab \
+            https://splamy.de/api/nightly/projects \
+            https://splamy.de/api/nightly/ts3ab/develop_linux_x64 \
+            https://splamy.de/api/nightly/ts3ab/master_linux_x64/download \
+            https://splamy.de/api/nightly/ts3ab \
+            https://splamy.de/api/nightly \
+            https://nightly.link/Splamy/TS3AudioBot/workflows/dotnet/develop/ts3audiobot-linux-x64.zip; do
+            echo "=== $u"
+            curl -sS -L --max-time 30 -o /tmp/probe -D - -w "HTTP %{http_code} size %{size_download} type %{content_type}\n" "$u" | grep -iE '^(HTTP|location|content-type|content-disposition)' || true
+            file /tmp/probe 2>/dev/null; head -c 1500 /tmp/probe | tr -c '[:print:]\n' '.'; echo
+          done
+          curl -sS -L --max-time 30 https://splamy.de/Nightly | grep -oE '(href|src)="[^"]*"' | sort -u | head -60 || true
+
       - name: Download the TeamSpeak 6 server
         env:
           GH_TOKEN: ${{ github.token }}
