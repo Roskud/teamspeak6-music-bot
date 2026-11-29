@@ -58,13 +58,16 @@ jobs:
           gh release list --repo teamspeak/teamspeak6-server --limit 5
           gh release download --repo teamspeak/teamspeak6-server --pattern '*linux*amd64*' --dir ts6
           ls -la ts6
-          mkdir ts6/server && tar -xf ts6/*.tar.* -C ts6/server --strip-components=1
-          ls -la ts6/server
-          ./ts6/server/tsserver --help || true
+          mkdir ts6/server && tar -xf ts6/*.tar.* -C ts6/server
+          TSSERVER=$(find ts6/server -name tsserver -type f | head -n 1)
+          echo "binary: $TSSERVER"
+          ls -la "$(dirname "$TSSERVER")"
+          echo "TS6_DIR=$GITHUB_WORKSPACE/$(dirname "$TSSERVER")" >> "$GITHUB_ENV"
+          "$TSSERVER" --help || true
 
       - name: Start the TeamSpeak 6 server
         run: |
-          cd ts6/server
+          cd "$TS6_DIR"
           export TSSERVER_LICENSE_ACCEPTED=accept
           nohup ./tsserver --accept-license --query-ssh-enable --query-admin-password=e2e-Secret \
             > "$GITHUB_WORKSPACE/ts6server.log" 2>&1 &
