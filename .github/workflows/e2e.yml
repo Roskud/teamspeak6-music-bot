@@ -90,6 +90,6 @@ jobs:
         shell: powershell
         run: |
           Get-ChildItem bot\logs -ErrorAction SilentlyContinue | Format-Table Name, Length
-          Get-Content bot\logs\supervisor.log -ErrorAction SilentlyContinue
-          Get-Content bot\logs\bridge.log -Tail 200 -ErrorAction SilentlyContinue
-          Get-ChildItem bot\logs -Filter 'ts3audiobot_*.log' -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 60 }
+          Get-Content bot\logs\supervisor.log -Encoding UTF8 -ErrorAction SilentlyContinue
+          Get-Content bot\logs\bridge.log -Tail 200 -Encoding UTF8 -ErrorAction SilentlyContinue
+          Get-ChildItem bot\logs -Filter 'ts3audiobot_*.log' -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 60 -Encoding UTF8 }

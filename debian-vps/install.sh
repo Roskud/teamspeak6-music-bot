@@ -400,6 +400,7 @@ case "${1:-}" in
   restart) systemctl restart "$SERVICE" && echo "Бот VibeSpeak перезапущен." ;;
   logs)    journalctl -u "$SERVICE" -f -n 100 ;;
   check)   cd "$DIR" && "$DIR/venv/bin/python3" ym_bridge.py --check ;;
+  admin-key) cd "$DIR" && "$DIR/venv/bin/python3" ym_bridge.py --create-admin-key ;;
   version) cd "$DIR" && "$DIR/venv/bin/python3" ym_bridge.py --version ;;
   token)
     "$EDITOR_BIN" "$DIR/yandex_token.txt"
@@ -439,6 +440,7 @@ case "${1:-}" in
     echo "  vibespeak restart    — перезапустить бота"
     echo "  vibespeak token      — изменить токен Яндекс.Музыки"
     echo "  vibespeak config     — изменить адрес сервера и пароль serveradmin"
+    echo "  vibespeak admin-key  — создать ключ привилегий Server Admin"
     echo "  vibespeak update     — обновить VibeSpeak (настройки сохраняются)"
     echo "  vibespeak uninstall  — удалить VibeSpeak"
     ;;

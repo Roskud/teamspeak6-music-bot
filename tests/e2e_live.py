@@ -95,6 +95,10 @@ def song_status(api, bot_id=0):
 
 
 def main():
+    try:  # Windows consoles may use a legacy code page
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=10011)
