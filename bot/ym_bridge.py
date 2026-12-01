@@ -86,6 +86,8 @@ TS_MAX_MESSAGE_BYTES = 1024  # TeamSpeak limit for one text message (escaped UTF
 CHAT_DEDUP_WINDOW = 5.0      # chat message vs. the same command in the TS3AudioBot log
 REPEAT_WINDOW = 1.5          # the same command from the same user is ignored this long
 BOT_CONNECT_TIMEOUT = 10.0   # how long a new temporary bot may take to join the server
+LIMIT_SYNC_INTERVAL = 15.0   # how often channel slot limits "[N]" are checked
+LISTENER_NICK_PREFIX = "YB_Chan"
 
 REASON_MOVED = 1             # notifyclientmoved: moved by another client
 REASON_CHANNEL_KICK = 4      # notifyclientmoved: kicked from the channel
@@ -530,6 +532,12 @@ class QueryConnection:
         sock, self.sock = self.sock, None
         if sock is None:
             return
+        try:  # log out politely: the server drops the query client at once instead of after a timeout
+            sock.settimeout(1.0)
+            with self._send_lock:
+                sock.sendall(b"quit\n")
+        except Exception:
+            pass
         try:
             if isinstance(sock, socket.socket):
                 sock.shutdown(socket.SHUT_RDWR)  # wakes up a thread blocked in recv()
@@ -1125,6 +1133,7 @@ _USER_PLAYLIST_RE = re.compile(r"users/([^/?#\s]+)/playlists/([^/?#\s]+)")
 _USER_LIKES_RE = re.compile(r"users/([^/?#\s]+)/(?:favorites|likes)")
 _PLAYLIST_UUID_RE = re.compile(r"playlists/([A-Za-z0-9_\-.]+)")
 _LOG_REQUEST_RE = re.compile(r"User\s+(.+?)\s+requested:\s*(.+?)\s*$")
+_SLOT_LIMIT_RE = re.compile(r"\[(\d{1,3})\]")  # "Room [4]": a channel for 4 people
 
 
 def _looks_like_url(text):
@@ -1202,6 +1211,7 @@ class TS3Bridge:
         self.bots = {0: BotInstance(0, MAIN_BOT_NAME, is_main=True)}
         self.chan_listeners = {}         # cid -> ChanListener
         self._listeners_starting = set()
+        self._last_limit_sync = 0.0
         self._chat_marks = {}            # command key -> time it arrived via channel/server chat
         self._last_commands = {}         # command key -> time it was last accepted
         self._commands = queue.Queue()
@@ -1685,6 +1695,17 @@ class TS3Bridge:
                       if not (cid in self.chan_listeners and self.chan_listeners[cid].running)]
             to_remove = [cid for cid in self.chan_listeners if cid not in wanted]
 
+            # Channel listeners left over from an earlier run or a lost connection
+            zombies = []
+            if not self._listeners_starting:
+                own = {l.clid for l in self.chan_listeners.values() if l.clid}
+                zombies = [clid for clid, c in clients.items()
+                           if c["nick"].startswith(LISTENER_NICK_PREFIX) and clid not in own]
+            music_bots = {}
+            for bid, bot in self.bots.items():
+                if bot.clid in voice and bid not in to_cleanup:
+                    music_bots[voice[bot.clid]["cid"]] = music_bots.get(voice[bot.clid]["cid"], 0) + 1
+
         for cldbid in to_silence:
             self._suppress_audiobot_chat(cldbid)
         for bid in to_cleanup:
@@ -1693,6 +1714,33 @@ class TS3Bridge:
             self.ensure_chan_listener(cid)
         for cid in to_remove:
             self.remove_chan_listener(cid)
+        for clid in zombies:
+            print(f"[BRIDGE] Removing stale listener client clid={clid} ({clients[clid]['nick']})")
+            self.cmd_client.execute(f"clientkick clid={clid} reasonid=5 reasonmsg=Cleanup")
+        now = time.time()
+        if now - self._last_limit_sync >= LIMIT_SYNC_INTERVAL:
+            self._last_limit_sync = now
+            self.sync_channel_limits(music_bots)
+
+    def sync_channel_limits(self, music_bots):
+        """A channel named "... [N]" is meant for N people. Its slot limit is kept at
+        N + 1 (the bridge listener) + the music bots in it, so they never take a person's place."""
+        reply = self.cmd_client.execute("channellist -limits")
+        if reply is None or not reply.ok:
+            return
+        for entry in reply.entries():
+            cid = _to_int(entry.get("cid"))
+            current = _to_int(entry.get("channel_maxclients"), -1)
+            match = _SLOT_LIMIT_RE.search(entry.get("channel_name", ""))
+            if cid is None or not match or current <= 0:
+                continue  # no "[N]" in the name, or the channel has no limit at all
+            target = int(match.group(1)) + 1 + music_bots.get(cid, 0)
+            if current == target:
+                continue
+            reply = self.cmd_client.execute(
+                f"channeledit cid={cid} channel_maxclients={target} channel_flag_maxclients_unlimited=0")
+            if reply is not None and reply.ok:
+                print(f"[LIMITS] Channel #{cid}: slots {current} -> {target}")
 
     def ensure_chan_listener(self, cid):
         if cid == self.default_cid or self._stopped.is_set():
@@ -1702,23 +1750,23 @@ class TS3Bridge:
             if (existing is not None and existing.running) or cid in self._listeners_starting:
                 return
             self._listeners_starting.add(cid)
+        old = None
         try:
             listener = ChanListener(self.host, self.port, self.user, self.password, cid,
                                     on_message=self._on_text_message,
                                     on_disconnect=self._on_listener_disconnect,
                                     protocol=self.protocol, server_id=self.server_id)
-            started = listener.start()
+            if not listener.start():
+                return
+            if self._stopped.is_set():
+                listener.close()
+                return
+            with self.lock:  # registered before leaving "starting": the stale-client cleanup never sees a gap
+                old = self.chan_listeners.get(cid)
+                self.chan_listeners[cid] = listener
         finally:
             with self.lock:
                 self._listeners_starting.discard(cid)
-        if not started:
-            return
-        if self._stopped.is_set():
-            listener.close()
-            return
-        with self.lock:
-            old = self.chan_listeners.get(cid)
-            self.chan_listeners[cid] = listener
         if old is not None:
             old.close()
         print(f"[BRIDGE] Active listener established for Channel #{cid}")

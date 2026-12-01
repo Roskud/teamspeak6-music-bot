@@ -22,6 +22,7 @@ FAST_TIMINGS = {
     "SYNC_INTERVAL": 1.0,
     "AUTO_LEAVE_SECONDS": 1.0,
     "BOT_CONNECT_TIMEOUT": 5.0,
+    "LIMIT_SYNC_INTERVAL": 0.5,
 }
 
 
@@ -238,6 +239,28 @@ class MultiBotTest(BridgeTestCase):
         self.assertEqual(self.ts.nick(self.bridge.bots[second].clid), "🎵 VibeSpeak #3")
 
 
+class HousekeepingTest(BridgeTestCase):
+    def test_stale_listener_clients_are_kicked(self):
+        stale = self.ts.add_client("YB_Chan9_4242", 1, ctype=1)
+        bob = self.ts.add_client("Bob", 5)
+        self.assertTrue(wait_for(lambda: stale not in self.ts.clients), "stale listener client was not removed")
+        self.assertTrue(wait_for(lambda: 5 in self.bridge.chan_listeners), "no listener for Bob's channel")
+        own = self.bridge.chan_listeners[5].clid
+        time.sleep(2.5)  # several sync rounds: our own listener must survive them
+        self.assertIn(own, self.ts.clients)
+        self.assertTrue(self.bridge.chan_listeners[5].running)
+        self.assertIn(bob, self.ts.clients)
+
+    def test_slot_limits_follow_channel_name(self):
+        with self.ts.lock:
+            self.ts.channels.update({1: "Лобби [3]", 5: "Duo [2]", 7: "Room [4]"})
+            self.ts.maxclients.update({1: 3, 7: 4})  # channel 5 has no limit at all
+        # people: N; bridge listener: +1; music bots in the channel: +1 each (the main bot sits in #1)
+        self.assertTrue(wait_for(lambda: self.ts.maxclients.get(7) == 5), self.ts.maxclients)
+        self.assertTrue(wait_for(lambda: self.ts.maxclients.get(1) == 5), self.ts.maxclients)
+        self.assertNotIn(5, self.ts.maxclients)
+
+
 class PrivateMessageTest(BridgeTestCase):
     def test_private_message_to_bot_via_log(self):
         main_clid = self.ab.bots[0]["clid"]
@@ -278,6 +301,12 @@ class ConnectionTest(unittest.TestCase):
         reply = client.execute("clientlist")
         self.assertIn("🎵 VibeSpeak — Кино", [e["client_nickname"] for e in reply.entries()])
         client.close()
+
+    def test_close_logs_out(self):
+        client = self.client()
+        self.assertIsNotNone(client.execute("clientlist"))
+        client.close()
+        self.assertTrue(wait_for(lambda: any(line == "quit" for _clid, line in self.ts.command_log)))
 
     def test_wrong_password_is_reported_not_retried(self):
         client = self.client("wrong")

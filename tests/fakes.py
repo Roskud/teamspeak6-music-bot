@@ -54,6 +54,7 @@ class FakeTeamSpeak:
         self.password = password
         self.default_cid = default_cid
         self.channels = {cid: f"Channel {cid}" for cid in channels}
+        self.maxclients = {}              # cid -> slot limit (-1: unlimited)
         self.fragment = fragment          # send byte by byte: exercises split UTF-8 sequences
         self.lock = threading.RLock()
         self.clients = {}                 # clid -> {nick, cid, type, dbid, session}
@@ -293,8 +294,29 @@ class _Session:
             self.send_line(f"cid={c['cid']} client_nickname={esc(c['nick'])} client_type={c['type']}")
             return self.ok()
         if name == "channellist":
+            limits = "-limits" in positional
             self.send_line("|".join(f"cid={cid} pid=0 channel_order=0 channel_name={esc(n)}"
+                                    + (f" channel_maxclients={ts.maxclients.get(cid, -1)}" if limits else "")
                                     for cid, n in sorted(ts.channels.items())))
+            return self.ok()
+        if name == "channeledit":
+            cid = int(params.get("cid", 0))
+            if cid not in ts.channels:
+                return self.err(768, "invalid channelID")
+            if "channel_maxclients" in params:
+                with ts.lock:
+                    ts.maxclients[cid] = int(params["channel_maxclients"])
+            return self.ok()
+        if name == "clientkick":
+            target = int(params.get("clid", 0))
+            with ts.lock:
+                if target not in ts.clients:
+                    return self.err(512, "invalid clientID")
+                victim = ts.clients[target].get("session")
+            ts.remove_client(target, reasonid=5)
+            if victim is not None:
+                victim.clid = None
+                victim.close()
             return self.ok()
         if name == "clientmove":
             target = int(params.get("clid", 0))
