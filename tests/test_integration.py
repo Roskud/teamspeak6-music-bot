@@ -23,6 +23,7 @@ FAST_TIMINGS = {
     "AUTO_LEAVE_SECONDS": 1.0,
     "BOT_CONNECT_TIMEOUT": 5.0,
     "LIMIT_SYNC_INTERVAL": 0.5,
+    "LISTENER_LINGER": 1.5,
 }
 
 
@@ -250,6 +251,29 @@ class HousekeepingTest(BridgeTestCase):
         self.assertIn(own, self.ts.clients)
         self.assertTrue(self.bridge.chan_listeners[5].running)
         self.assertIn(bob, self.ts.clients)
+
+    def test_listener_lingers_in_an_empty_channel(self):
+        bob = self.ts.add_client("Bob", 5)
+        self.assertTrue(wait_for(lambda: 5 in self.bridge.chan_listeners))
+        listener = self.bridge.chan_listeners[5]
+        self.ts.remove_client(bob)
+        time.sleep(0.6)
+        self.bridge.request_sync()
+        time.sleep(0.4)
+        self.assertIs(self.bridge.chan_listeners.get(5), listener)   # still there right after
+        bob = self.ts.add_client("Bob", 5)                            # back again: the same listener
+        time.sleep(0.5)
+        self.assertIs(self.bridge.chan_listeners.get(5), listener)
+        self.ts.remove_client(bob)
+        self.assertTrue(wait_for(lambda: 5 not in self.bridge.chan_listeners, timeout=6))
+
+    def test_excluded_channel_gets_no_listener(self):
+        self.bridge.listen_exclude = {7}
+        self.ts.add_client("Bob", 7)
+        self.ts.add_client("Eve", 5)
+        self.assertTrue(wait_for(lambda: 5 in self.bridge.chan_listeners))
+        time.sleep(1.0)
+        self.assertNotIn(7, self.bridge.chan_listeners)
 
     def test_slot_limits_follow_channel_name(self):
         with self.ts.lock:

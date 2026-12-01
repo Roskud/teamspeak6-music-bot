@@ -88,6 +88,11 @@ REPEAT_WINDOW = 1.5          # the same command from the same user is ignored th
 BOT_CONNECT_TIMEOUT = 10.0   # how long a new temporary bot may take to join the server
 LIMIT_SYNC_INTERVAL = 15.0   # how often channel slot limits "[N]" are checked
 LISTENER_NICK_PREFIX = "YB_Chan"
+# A listener joining a channel makes clients there play a "someone joined" sound. So it stays in a
+# channel that became empty for a while (people hopping between channels do not trigger new joins),
+# and it never goes where music makes no sense (bridge_config.json "listen_exclude": [cid, ...]).
+LISTENER_LINGER = 900.0      # keep a listener this long in an empty channel
+MAX_IDLE_LISTENERS = 6       # at most this many listeners in empty channels
 
 REASON_MOVED = 1             # notifyclientmoved: moved by another client
 REASON_CHANNEL_KICK = 4      # notifyclientmoved: kicked from the channel
@@ -1030,6 +1035,7 @@ def load_config(quiet=False):
         "stream_port": _to_int(env("TS3_STREAM_PORT") or file_cfg.get("stream_port"), STREAM_PORT),
         "api_url": f"http://127.0.0.1:{api_port}/api",
         "max_temp_bots": _to_int(file_cfg.get("max_temp_bots"), MAX_TEMP_BOTS),
+        "listen_exclude": [c for c in (_to_int(x) for x in file_cfg.get("listen_exclude") or []) if c],
         "yandex_proxy": env("YANDEX_MUSIC_PROXY") or file_cfg.get("yandex_proxy") or None,
         "log_dirs": list(LOG_DIRS),
     }
@@ -1198,6 +1204,7 @@ class TS3Bridge:
         self.voice_address = cfg["voice_address"]
         self.stream_port = cfg["stream_port"]
         self.max_temp_bots = cfg.get("max_temp_bots", MAX_TEMP_BOTS)
+        self.listen_exclude = set(cfg.get("listen_exclude") or ())
         self.log_dirs = cfg.get("log_dirs", LOG_DIRS)
         self.api = AudioBotApi(cfg["api_url"])
         self.ym_client = None
@@ -1212,6 +1219,7 @@ class TS3Bridge:
         self.chan_listeners = {}         # cid -> ChanListener
         self._listeners_starting = set()
         self._last_limit_sync = 0.0
+        self._listener_idle_since = {}   # cid -> time its channel became empty
         self._chat_marks = {}            # command key -> time it arrived via channel/server chat
         self._last_commands = {}         # command key -> time it was last accepted
         self._commands = queue.Queue()
@@ -1688,12 +1696,25 @@ class TS3Bridge:
                     bot.empty_since = None
 
             # Listen to every occupied channel, so that !play works anywhere.
-            wanted = {cid for cid in humans if cid != default_cid}
+            wanted = {cid for cid in humans if cid != default_cid and cid not in self.listen_exclude}
             wanted.update(bot.cid for bid, bot in self.bots.items()
                           if not bot.is_main and bid not in to_cleanup and bot.cid and bot.cid != default_cid)
             to_add = [cid for cid in wanted
                       if not (cid in self.chan_listeners and self.chan_listeners[cid].running)]
-            to_remove = [cid for cid in self.chan_listeners if cid not in wanted]
+            # Listeners of channels that became empty linger (see LISTENER_LINGER)
+            for cid in wanted:
+                self._listener_idle_since.pop(cid, None)
+            idle = []
+            for cid in self.chan_listeners:
+                if cid not in wanted:
+                    idle.append((self._listener_idle_since.setdefault(cid, now), cid))
+            idle.sort()
+            to_remove = [cid for since, cid in idle
+                         if now - since >= LISTENER_LINGER or cid in self.listen_exclude]
+            keep = [cid for since, cid in idle if cid not in to_remove]
+            to_remove += keep[:max(0, len(keep) - MAX_IDLE_LISTENERS)]  # oldest first
+            for cid in to_remove:
+                self._listener_idle_since.pop(cid, None)
 
             # Channel listeners left over from an earlier run or a lost connection
             zombies = []
