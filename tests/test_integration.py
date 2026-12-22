@@ -90,6 +90,16 @@ class BridgeTestCase(unittest.TestCase):
 
 
 class PlaybackTest(BridgeTestCase):
+    def test_file_info_api_is_preferred_over_legacy_download_info(self):
+        track = FakeTrack(30, "Modern")
+        track.get_file_info = lambda **kwargs: SimpleNamespace(
+            download_info=SimpleNamespace(url="https://cdn.example/30/file-info.mp3"))
+        track.get_download_info = mock.Mock(side_effect=AssertionError("legacy API must not be used"))
+        item = {"track": track, "track_id": "30", "title": "Modern"}
+        self.assertEqual(self.bridge.get_track_direct_link(item), "https://cdn.example/30/file-info.mp3")
+        self.assertFalse(item["preview"])
+        track.get_download_info.assert_not_called()
+
     def test_play_replies_once_and_streams_through_redirect(self):
         self.ts.say(self.alice, "!play Song 1")
         self.assertTrue(self.wait_text(1, "▶ Играет Яндекс.Музыка: Artist 1 — Song 1 [02:00]"))

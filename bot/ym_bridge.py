@@ -1497,6 +1497,22 @@ class TS3Bridge:
                     if self.ym_client is None:
                         break
                     track = self.ym_client.tracks([item["track_id"]])[0]
+                # Legacy download-info may return the same short advertisement for
+                # every track on accounts without Plus. The file-info API returns
+                # the actual track audio (yandex-music 3.2+).
+                if hasattr(track, "get_file_info"):
+                    try:
+                        file_info = track.get_file_info(
+                            quality="nq", codecs=["mp3"], transport="raw")
+                        download = getattr(file_info, "download_info", None)
+                        link = getattr(download, "url", None)
+                        if link:
+                            item.update(direct_link=link, direct_link_at=time.time(),
+                                        preview=False)
+                            return link
+                    except Exception as exc:
+                        print(f"[YM] file-info failed for {item.get('title')}: {exc}; "
+                              "trying legacy download-info")
                 infos = track.get_download_info()
                 if not infos:
                     continue
