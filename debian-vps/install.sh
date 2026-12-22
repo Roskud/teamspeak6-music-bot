@@ -203,7 +203,7 @@ done
 ARGS=()
 for arg in "$@"; do
   if [ "$arg" = "-i" ] && [ "$HAS_HTTP" = true ]; then
-    ARGS+=(-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -i)
+    ARGS+=(-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 2 -rw_timeout 15000000 -i)
   else
     ARGS+=("$arg")
   fi

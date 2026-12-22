@@ -16,14 +16,15 @@ Threads:
   command worker  runs chat commands one at a time, so slow Yandex requests never
                   block event processing;
   lifecycle       channel/bot synchronisation, auto-leave, end-of-track detection;
-  stream server   http://127.0.0.1:58925/stream/<bot>/... redirects ffmpeg to the
-                  current audio URL of that bot.
+  stream server   http://127.0.0.1:58925/stream/<bot>/... serves cached Yandex
+                  tracks from disk and redirects radio to the live audio URL.
 """
 from __future__ import annotations
 
 import argparse
 import collections
 import glob
+import hashlib
 import http.server
 import json
 import logging
@@ -31,6 +32,7 @@ import os
 import queue
 import random
 import re
+import shutil
 import socket
 import sys
 import threading
@@ -52,7 +54,7 @@ try:
 except ImportError:
     yandex_music = None
 
-__version__ = "2.3.2"
+__version__ = "2.4.0"
 
 # ---------------------------------------------------------------------------
 # Settings
@@ -80,6 +82,12 @@ START_GRACE = 3.5            # time TS3AudioBot gets to start a stream before it
 MAX_FAILED_STARTS = 3        # tracks in a row that stop at once -> playback is stopped
 MAX_UNRESOLVED = 5           # unplayable queue items skipped in a row before giving up
 DIRECT_LINK_TTL = 60.0       # Yandex direct links expire: older ones are resolved again
+AUDIO_CACHE_DIR = os.path.join(VPS_DIR, "cache")
+AUDIO_CACHE_MAX_BYTES = 256 * 1024 * 1024
+AUDIO_CACHE_MAX_AGE = 7 * 86400
+AUDIO_DOWNLOAD_TIMEOUT = 12.0
+AUDIO_DOWNLOAD_ATTEMPTS = 2
+AUDIO_MAX_FILE_BYTES = 40 * 1024 * 1024
 MAX_PLAYLIST_TRACKS = 500
 ARTIST_TOP_TRACKS = 10
 TS_MAX_MESSAGE_BYTES = 1024  # TeamSpeak limit for one text message (escaped UTF-8 bytes)
@@ -815,8 +823,101 @@ class AudioBotApi:
 # ---------------------------------------------------------------------------
 # Local stream / avatar server
 # ---------------------------------------------------------------------------
+class TrackCache:
+    """Download finite Yandex tracks once; ffmpeg then reads them over localhost.
+
+    Direct CDN streaming makes every network gap audible. A complete local file also
+    survives expiring CDN URLs and can be reused by loop mode or another bot.
+    """
+    def __init__(self, directory=AUDIO_CACHE_DIR):
+        self.directory = directory
+        self.lock = threading.Lock()
+        self.last_cleanup = 0.0
+
+    def _path(self, item, url):
+        key = str(item.get("track_id") or hashlib.sha256(url.encode("utf-8")).hexdigest())
+        digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:32]
+        return os.path.join(self.directory, digest + ".mp3")
+
+    def prepare(self, item, url):
+        path = self._path(item, url)
+        try:
+            if os.path.getsize(path) >= 1024:
+                os.utime(path, None)
+                return path
+        except OSError:
+            pass
+        try:
+            os.makedirs(self.directory, mode=700, exist_ok=True)
+        except OSError as exc:
+            print(f"[CACHE] Cannot create {self.directory}: {exc}; using direct stream")
+            return None
+        part = f"{path}.{os.getpid()}.{threading.get_ident()}.part"
+        try:
+            for attempt in range(AUDIO_DOWNLOAD_ATTEMPTS):
+                try:
+                    request = urllib.request.Request(url, headers={"User-Agent": "VibeSpeak/2.4"})
+                    with urllib.request.urlopen(request, timeout=AUDIO_DOWNLOAD_TIMEOUT) as response:
+                        length = _to_int(response.headers.get("Content-Length"), 0)
+                        if length > AUDIO_MAX_FILE_BYTES:
+                            raise ValueError("audio file is too large")
+                        with open(part, "wb") as output:
+                            while True:
+                                chunk = response.read(65536)
+                                if not chunk:
+                                    break
+                                output.write(chunk)
+                                if output.tell() > AUDIO_MAX_FILE_BYTES:
+                                    raise ValueError("audio file is too large")
+                    if os.path.getsize(part) < 1024:
+                        raise ValueError("audio file is empty")
+                    os.chmod(part, 0o640)
+                    os.replace(part, path)
+                    print(f"[CACHE] Ready: {item.get('title')} ({os.path.getsize(path) // 1024} KiB)")
+                    self.cleanup()
+                    return path
+                except Exception as exc:
+                    try:
+                        os.unlink(part)
+                    except OSError:
+                        pass
+                    if attempt + 1 >= AUDIO_DOWNLOAD_ATTEMPTS:
+                        raise
+                    time.sleep(0.4)
+        except Exception as exc:
+            print(f"[CACHE] Download failed for {item.get('title')}: {exc}; using direct stream")
+            return None
+
+    def cleanup(self):
+        now = time.time()
+        with self.lock:
+            if now - self.last_cleanup < 600:
+                return
+            self.last_cleanup = now
+            try:
+                entries = []
+                for name in os.listdir(self.directory):
+                    path = os.path.join(self.directory, name)
+                    if not name.endswith(".mp3") or not os.path.isfile(path):
+                        continue
+                    stat = os.stat(path)
+                    if now - stat.st_mtime > AUDIO_CACHE_MAX_AGE:
+                        os.unlink(path)
+                    else:
+                        entries.append((stat.st_mtime, stat.st_size, path))
+                total = sum(size for _, size, _ in entries)
+                for _, size, path in sorted(entries):
+                    if total <= AUDIO_CACHE_MAX_BYTES:
+                        break
+                    os.unlink(path)
+                    total -= size
+            except OSError as exc:
+                print(f"[CACHE] Cleanup failed: {exc}")
+
+
 class StreamHandler(http.server.BaseHTTPRequestHandler):
-    streams = {}  # bot_id -> current audio URL (redirect target)
+    streams = {}  # bot_id -> original audio URL (radio redirect / cache fallback)
+    cached_files = {}  # bot_id -> complete local MP3, served without the external network
     logo = None   # cached ym_logo.png
     server_version = "VibeSpeakBridge"
 
@@ -825,9 +926,28 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
         parts = path.strip("/").split("/")
         if parts[0] == "stream":
             bot_id = _to_int(parts[1]) if len(parts) > 1 else None
+            cached = self.cached_files.get(bot_id)
+            if cached and os.path.isfile(cached):
+                try:
+                    source = open(cached, "rb")
+                except OSError:
+                    source = None
+                if source is not None:
+                    with source:
+                        self.send_response(200)
+                        self.send_header("Content-Type", "audio/mpeg")
+                        self.send_header("Content-Length", str(os.path.getsize(cached)))
+                        self.send_header("Cache-Control", "no-cache")
+                        self.end_headers()
+                        if not head_only:
+                            try:
+                                shutil.copyfileobj(source, self.wfile, length=65536)
+                            except (BrokenPipeError, ConnectionResetError):
+                                pass
+                    return
             url = self.streams.get(bot_id)
             if url:
-                # 302 to the real URL: ffmpeg streams it directly, the bridge stays idle.
+                # Radio and a failed cache download still use the live source.
                 self.send_response(302)
                 self.send_header("Location", url)
                 self.send_header("Content-Length", "0")
@@ -1213,6 +1333,7 @@ class TS3Bridge:
         self.log_dirs = cfg.get("log_dirs", LOG_DIRS)
         self.api = AudioBotApi(cfg["api_url"])
         self.ym_client = None
+        self.track_cache = TrackCache(cfg.get("cache_dir", AUDIO_CACHE_DIR))
 
         self.cmd_client = TS3QueryClient(self.host, self.port, self.user, self.password,
                                          protocol=self.protocol, server_id=self.server_id)
@@ -1580,6 +1701,7 @@ class TS3Bridge:
                 bot.failed_starts = 0
                 bot.play_seq += 1
             StreamHandler.streams.pop(bot.bot_id, None)
+            StreamHandler.cached_files.pop(bot.bot_id, None)
             self.api.try_call("stop", bot_id=bot.bot_id)
             self._set_playback_nickname(bot)
             self._set_avatar(bot, None)
@@ -1592,7 +1714,12 @@ class TS3Bridge:
             while item is not None:
                 url = item["stream_url"] if item.get("source") == "radio" else self.get_track_direct_link(item)
                 if url:
+                    cached = None if item.get("source") == "radio" else self.track_cache.prepare(item, url)
                     StreamHandler.streams[bot.bot_id] = url
+                    if cached:
+                        StreamHandler.cached_files[bot.bot_id] = cached
+                    else:
+                        StreamHandler.cached_files.pop(bot.bot_id, None)
                     now = time.time()
                     with self.lock:
                         bot.current_item = item
@@ -1619,6 +1746,7 @@ class TS3Bridge:
                             bot.is_radio = False
                             bot.play_seq += 1
                     StreamHandler.streams.pop(bot.bot_id, None)
+                    StreamHandler.cached_files.pop(bot.bot_id, None)
                 else:
                     print(f"[PLAY] No audio stream for {item.get('title')}")
                 skipped += 1
@@ -1870,6 +1998,7 @@ class TS3Bridge:
         with self.lock:
             bot = self.bots.pop(bot_id, None)
             StreamHandler.streams.pop(bot_id, None)
+            StreamHandler.cached_files.pop(bot_id, None)
         if bot is None:
             return
         print(f"[CLEANUP] Removing temporary bot #{bot_id} ({bot.name}) from channel #{bot.cid}")

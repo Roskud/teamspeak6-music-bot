@@ -1,5 +1,6 @@
 """End-to-end tests: the real bridge against fake TeamSpeak, TS3AudioBot and Yandex Music."""
 import os
+import io
 import shutil
 import socket
 import sys
@@ -7,6 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.request
 from types import SimpleNamespace
 from unittest import mock
 
@@ -65,6 +67,8 @@ class BridgeTestCase(unittest.TestCase):
         }
         self.bridge = yb.TS3Bridge(cfg)
         self.bridge.ym_client = self.ym
+        # Playback tests use redirect mode; cache behaviour is tested explicitly below.
+        self.bridge.track_cache.prepare = mock.Mock(return_value=None)
         threading.Thread(target=self.bridge.run, daemon=True).start()
         self.assertTrue(wait_for(lambda: self.bridge.event_conn is not None and self.bridge.bots[0].cid == 1),
                         "bridge did not connect")
@@ -87,6 +91,30 @@ class BridgeTestCase(unittest.TestCase):
     def temp_bot_id(self, cid):
         return wait_for(lambda: next((b.bot_id for b in list(self.bridge.bots.values())
                                       if not b.is_main and b.cid == cid), None))
+
+
+class TrackCacheTest(unittest.TestCase):
+    def test_download_is_atomic_and_reused(self):
+        directory = tempfile.mkdtemp()
+        try:
+            cache = yb.TrackCache(directory)
+            payload = b"ID3" + b"x" * 4096
+            response = io.BytesIO(payload)
+            response.headers = {"Content-Length": str(len(payload))}
+            item = {"track_id": "42", "title": "Cached"}
+            with mock.patch.object(yb.urllib.request, "urlopen", return_value=response) as urlopen:
+                path = cache.prepare(item, "https://cdn.example/42.mp3")
+                self.assertTrue(urlopen.called)
+            self.assertTrue(path.startswith(directory))
+            self.assertFalse(path.endswith(".part"))
+            with open(path, "rb") as fh:
+                self.assertEqual(fh.read(), payload)
+            with mock.patch.object(yb.urllib.request, "urlopen") as urlopen:
+                self.assertEqual(cache.prepare(item, "https://cdn.example/expired-link.mp3"), path)
+                urlopen.assert_not_called()
+            self.assertEqual([name for name in os.listdir(directory) if name.endswith(".part")], [])
+        finally:
+            shutil.rmtree(directory, ignore_errors=True)
 
 
 class PlaybackTest(BridgeTestCase):
@@ -183,6 +211,23 @@ class PlaybackTest(BridgeTestCase):
         self.assertEqual(len(self.ab.plays(0)), 1)
         self.assertEqual(len([t for t in self.texts(1) if "Играет" in t]), 1)
         self.assertEqual(self.ts.private_texts(self.alice), [])
+
+    def test_cached_yandex_track_is_served_from_local_disk(self):
+        cached = os.path.join(self.log_dir, "track.mp3")
+        payload = b"ID3" + b"x" * 4096
+        with open(cached, "wb") as fh:
+            fh.write(payload)
+        self.bridge.track_cache.prepare = mock.Mock(return_value=cached)
+        self.ts.say(self.alice, "!play Song 1")
+        self.assertTrue(self.wait_text(1, "▶ Играет Яндекс.Музыка: Artist 1 — Song 1"))
+        self.assertEqual(yb.StreamHandler.cached_files[0], cached)
+        with urllib.request.urlopen(self.ab.plays(0)[0], timeout=2) as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.headers.get_content_type(), "audio/mpeg")
+            self.assertEqual(response.read(), payload)
+        self.assertEqual(self.ab.redirects, [(0, None)])  # local 200, no external CDN redirect
+        self.bridge._stop_playback(self.bridge.bots[0])
+        self.assertNotIn(0, yb.StreamHandler.cached_files)
 
     def test_queue_advances_and_finishes(self):
         self.ts.say(self.alice, "!play Song 1")

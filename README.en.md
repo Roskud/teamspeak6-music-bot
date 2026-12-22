@@ -58,7 +58,7 @@ Commands work in channel chat, server chat and private messages to the bot; the 
 
 ## Features
 
-- **Yandex Music**: search by title and artist, links to tracks, albums, artists (top 10 tracks) and playlists (up to 500 tracks, shuffled). Full tracks (MP3 up to 320 kbps) with a token, 30-second previews without one. The bot avatar shows the current cover.
+- **Yandex Music**: search by title and artist, links to tracks, albums, artists (top 10 tracks) and playlists (up to 500 tracks, shuffled). Full tracks (MP3 up to 320 kbps) with a token, 30-second previews without one. The bot avatar shows the current cover and its nickname shows the current track. Tracks are downloaded to a bounded local cache before playback so CDN network jitter does not interrupt the audio.
 - **Queue**: `!play` while music is playing adds to the queue; albums and playlists are queued whole. `!queue`, `!skip`, `!remove`, `!shuffle`, `!clear`, `!loop`.
 - **Temporary bots**: `!bot add` brings `VibeSpeak #2`, `#3`... into your channel (three at a time by default), each with its own queue and volume. `!play`, `!radio` and `!lofi` in a channel without a bot create one. A temporary bot leaves 20 seconds after its channel empties; kicked or moved to the default channel it is removed, dragged to another channel it keeps playing there.
 - **Internet radio**: 11 stations, `!lofi` for Lo-Fi Hip Hop 24/7.
