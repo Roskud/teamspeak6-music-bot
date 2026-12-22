@@ -178,6 +178,7 @@ class PlaybackTest(BridgeTestCase):
         self.assertTrue(wait_for(lambda: self.ab.redirects))
         self.assertEqual(self.ab.redirects[0], (0, "https://cdn.example/1/320.mp3"))
         self.assertEqual(self.ab.bots[0]["avatar"], "https://avatars.example/1/400x400")
+        self.assertEqual(self.ts.nick(self.ab.bots[0]["clid"]), "🎵 Artist 1 — Song 1")
         time.sleep(1.0)  # the TS3AudioBot log line for the same message must not cause a 2nd run
         self.assertEqual(len(self.ab.plays(0)), 1)
         self.assertEqual(len([t for t in self.texts(1) if "Играет" in t]), 1)
@@ -238,6 +239,27 @@ class PlaybackTest(BridgeTestCase):
         self.ts.say(self.alice, "!stop")
         self.assertTrue(self.wait_text(1, "⏹️ Воспроизведение остановлено"))
         self.assertEqual(self.ab.words(0)[-1], ["bot", "avatar", "clear"])
+        self.assertEqual(self.ts.nick(self.ab.bots[0]["clid"]), yb.MAIN_BOT_NAME)
+
+    def test_track_nickname_is_truncated_and_rename_failure_does_not_stop_music(self):
+        long_track = FakeTrack(55, "Very long song title that cannot fit into a TeamSpeak nickname")
+        self.ym.add(long_track)
+        with mock.patch.object(self.bridge.api, "try_call", wraps=self.bridge.api.try_call) as api:
+            self.ts.say(self.alice, "!play Very long song")
+            self.assertTrue(self.wait_text(1, "▶ Играет Яндекс.Музыка"))
+            bot = self.bridge.bots[0]
+            self.assertEqual(len(bot.current_nickname), yb.TS_MAX_NICKNAME_CHARS)
+            self.assertTrue(bot.current_nickname.endswith("…"))
+        self.assertEqual(len(self.ab.plays(0)), 1)
+
+        original_try_call = self.bridge.api.try_call
+        def fail_renames(*args, **kwargs):
+            if args[:2] == ("bot", "name"):
+                return False
+            return original_try_call(*args, **kwargs)
+        with mock.patch.object(self.bridge.api, "try_call", side_effect=fail_renames):
+            self.ts.say(self.alice, "!stop")
+        self.assertTrue(self.wait_text(1, "Воспроизведение остановлено"))
 
     def test_help_fits_message_limit(self):
         # The fake server rejects messages over 1024 escaped bytes (error 1541), like TeamSpeak 3.
@@ -271,7 +293,7 @@ class MultiBotTest(BridgeTestCase):
         _bob, bot_id = self.summon()
         self.assertEqual(bot_id, 1)
         bot = self.bridge.bots[bot_id]
-        self.assertEqual(self.ts.nick(bot.clid), "🎵 VibeSpeak #2")
+        self.assertEqual(self.ts.nick(bot.clid), "🎵 Artist 3 — Song 3")
         self.assertEqual(self.ts.clients[bot.clid]["cid"], 5)
         self.assertEqual(len(self.ab.plays(1)), 1)
         self.assertEqual(self.ab.words(None)[0], ["bot", "connect", "to", "127.0.0.1:9987"])
@@ -316,7 +338,8 @@ class MultiBotTest(BridgeTestCase):
     def test_two_channels_get_separate_bots(self):
         self.summon("Bob", 5)
         _carol, second = self.summon("Carol", 7)
-        self.assertEqual(self.ts.nick(self.bridge.bots[second].clid), "🎵 VibeSpeak #3")
+        second_bot = self.bridge.bots[second]
+        self.assertTrue(wait_for(lambda: self.ts.nick(second_bot.clid) == "🎵 Artist 3 — Song 3 #3"))
 
 
 class HousekeepingTest(BridgeTestCase):

@@ -52,7 +52,7 @@ try:
 except ImportError:
     yandex_music = None
 
-__version__ = "2.2.0"
+__version__ = "2.3.0"
 
 # ---------------------------------------------------------------------------
 # Settings
@@ -83,6 +83,7 @@ DIRECT_LINK_TTL = 60.0       # Yandex direct links expire: older ones are resolv
 MAX_PLAYLIST_TRACKS = 500
 ARTIST_TOP_TRACKS = 10
 TS_MAX_MESSAGE_BYTES = 1024  # TeamSpeak limit for one text message (escaped UTF-8 bytes)
+TS_MAX_NICKNAME_CHARS = 30   # keep the music prefix and shorten long track titles
 CHAT_DEDUP_WINDOW = 5.0      # chat message vs. the same command in the TS3AudioBot log
 REPEAT_WINDOW = 1.5          # the same command from the same user is ignored this long
 BOT_CONNECT_TIMEOUT = 10.0   # how long a new temporary bot may take to join the server
@@ -1173,6 +1174,7 @@ class BotInstance:
         self.is_looping = False
         self.is_radio = False
         self.avatar_url = None
+        self.current_nickname = name
         self.play_started_at = 0.0
         self.next_check_at = 0.0
         self.play_seq = 0           # changes on every start/stop: guards against double advance
@@ -1530,6 +1532,33 @@ class TS3Bridge:
         return None
 
     # ----- playback ----------------------------------------------------------
+    @staticmethod
+    def _playback_nickname(bot, item=None):
+        if item is None:
+            return bot.name
+        title = re.sub(r"\s+\[\d+:\d{2}\]$", "", item.get("title", "")).strip()
+        prefix = "📻 " if item.get("source") == "radio" else "🎵 "
+        nickname = prefix + (title or bot.name)
+        if len(nickname) > TS_MAX_NICKNAME_CHARS:
+            nickname = nickname[:TS_MAX_NICKNAME_CHARS - 1].rstrip() + "…"
+        return nickname
+
+    def _set_playback_nickname(self, bot, item=None):
+        nickname = self._playback_nickname(bot, item)
+        if nickname == bot.current_nickname:
+            return
+        candidates = [nickname]
+        if item is not None:
+            # TeamSpeak nicknames are unique: distinguish bots playing the same song.
+            suffix = f" #{bot.bot_id + 1}"
+            candidates.append(nickname[:TS_MAX_NICKNAME_CHARS - len(suffix)].rstrip() + suffix)
+        # A nickname collision or an API failure must never interrupt the music.
+        for candidate in candidates:
+            if self.api.try_call("bot", "name", candidate, bot_id=bot.bot_id):
+                bot.current_nickname = candidate
+                return
+        print(f"[TS3] Cannot set bot #{bot.bot_id} nickname to '{nickname}'")
+
     def _set_avatar(self, bot, cover_url):
         if cover_url == bot.avatar_url:
             return  # albums: one upload instead of one per track
@@ -1552,6 +1581,7 @@ class TS3Bridge:
                 bot.play_seq += 1
             StreamHandler.streams.pop(bot.bot_id, None)
             self.api.try_call("stop", bot_id=bot.bot_id)
+            self._set_playback_nickname(bot)
             self._set_avatar(bot, None)
 
     def play_item(self, bot, item, announce=True):
@@ -1575,6 +1605,7 @@ class TS3Bridge:
                     stream_url = f"http://{STREAM_HOST}:{self.stream_port}/stream/{bot.bot_id}/{int(now * 1000)}.mp3"
                     print(f"[PLAY] Bot #{bot.bot_id}: {item.get('title')}")
                     if self.api.try_call("play", stream_url, bot_id=bot.bot_id, timeout=5):
+                        self._set_playback_nickname(bot, item)
                         if skipped:
                             self.send_channel_msg(f"⚠️ Пропущено недоступных треков: {skipped}.", cid=bot.cid)
                         if announce:
@@ -1664,9 +1695,11 @@ class TS3Bridge:
             bot_clids = set()
 
             main = self.bots[0]
-            candidates = [clid for clid, c in voice.items() if _is_bot_nick(c["nick"]) and "#" not in c["nick"]]
+            candidates = [clid for clid, c in voice.items()
+                          if clid == main.clid or
+                           (_is_bot_nick(c["nick"]) and "#" not in c["nick"])]
             if candidates:
-                exact = [clid for clid in candidates if voice[clid]["nick"] == main.name]
+                exact = [clid for clid in candidates if voice[clid]["nick"] == main.current_nickname]
                 clid = main.clid if main.clid in candidates else (exact or candidates)[-1]
                 info = voice[clid]
                 if main.clid is None:
@@ -1683,7 +1716,7 @@ class TS3Bridge:
                 if bot.is_main:
                     continue
                 clid = bot.clid if bot.clid in voice else next(
-                    (cl for cl, c in voice.items() if c["nick"] == bot.name), None)
+                    (cl for cl, c in voice.items() if c["nick"] == bot.current_nickname), None)
                 if clid is None:
                     print(f"[LIFECYCLE] Temporary bot {bot.name} (ID {bid}) is no longer on the server.")
                     to_cleanup.append(bid)
