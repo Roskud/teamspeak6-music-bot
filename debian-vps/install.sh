@@ -150,6 +150,7 @@ apt-get install -y libasound2 >/dev/null 2>&1 || apt-get install -y libasound2t6
 step "[2/6] Пользователь ts3bot и каталог $INSTALL_DIR..."
 id -u ts3bot &>/dev/null || useradd --system --home-dir "$INSTALL_DIR" --shell /usr/sbin/nologin ts3bot
 install -d "$INSTALL_DIR" "$INSTALL_DIR/logs" "$INSTALL_DIR/bots/default"
+install -d -o ts3bot -g ts3bot -m 700 "$INSTALL_DIR/cache"
 
 # Файлы VibeSpeak: из клона репозитория или (при запуске через curl) только нужные файлы с GitHub
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)" || SCRIPT_DIR="$PWD"
