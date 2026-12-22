@@ -8,6 +8,10 @@ Type=simple
 User=ts3bot
 Group=ts3bot
 WorkingDirectory=/opt/ts3audiobot
+# TeamSpeak 6 retains a disconnected voice identity for about 20 seconds.
+# Waiting once avoids two duplicate-identity reconnects on every service restart;
+# total downtime is the same as the old automatic retry cycle.
+ExecStartPre=/bin/sleep 22
 ExecStart=/opt/ts3audiobot/start.sh
 Restart=always
 RestartSec=5

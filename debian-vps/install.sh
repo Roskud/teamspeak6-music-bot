@@ -231,13 +231,6 @@ BRIDGE_PID=$!
 BOT_PID=$!
 
 stop_all() {
-  # Disconnect voice clients before killing .NET. Otherwise TeamSpeak 6 may keep
-  # the old identity for ~20 seconds and reject the restarted bot as a duplicate.
-  for id in 0 1 2 3; do
-    curl --noproxy '*' -fsS --max-time 1 \
-      "http://127.0.0.1:58913/api/bot/use/$id/(disconnect)" >/dev/null 2>&1 || true
-  done
-  sleep 1
   kill -TERM "$BOT_PID" "$BRIDGE_PID" 2>/dev/null || true
   wait "$BOT_PID" "$BRIDGE_PID" 2>/dev/null || true
 }
