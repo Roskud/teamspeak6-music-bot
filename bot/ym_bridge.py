@@ -52,7 +52,7 @@ try:
 except ImportError:
     yandex_music = None
 
-__version__ = "2.1.0"
+__version__ = "2.2.0"
 
 # ---------------------------------------------------------------------------
 # Settings
@@ -616,6 +616,9 @@ class TS3QueryClient:
                         self._log_error(str(exc))
                 except Exception as exc:
                     self.close()
+                    if not idempotent:  # the command may have run before the connection failed
+                        self._log_error(str(exc))
+                        return None
                     if attempt:
                         self._log_error(str(exc))
             return None
@@ -1545,6 +1548,7 @@ class TS3Bridge:
                     bot.is_looping = False
                 bot.current_item = None
                 bot.is_radio = False
+                bot.failed_starts = 0
                 bot.play_seq += 1
             StreamHandler.streams.pop(bot.bot_id, None)
             self.api.try_call("stop", bot_id=bot.bot_id)
@@ -1552,42 +1556,46 @@ class TS3Bridge:
 
     def play_item(self, bot, item, announce=True):
         """Start item on bot (skipping to the next queue items if a stream cannot be
-        resolved). Returns the item that is playing now, or None."""
+        resolved or TS3AudioBot rejects playback). Returns the playing item, or None."""
         with bot.play_lock:
             skipped = 0
-            url = None
             while item is not None:
                 url = item["stream_url"] if item.get("source") == "radio" else self.get_track_direct_link(item)
                 if url:
-                    break
+                    StreamHandler.streams[bot.bot_id] = url
+                    now = time.time()
+                    with self.lock:
+                        bot.current_item = item
+                        bot.is_radio = item.get("source") == "radio"
+                        bot.play_started_at = now
+                        bot.next_check_at = now + START_GRACE
+                        bot.seen_playing = False
+                        bot.play_seq += 1
+                    self._set_avatar(bot, item.get("cover_url"))
+                    stream_url = f"http://{STREAM_HOST}:{self.stream_port}/stream/{bot.bot_id}/{int(now * 1000)}.mp3"
+                    print(f"[PLAY] Bot #{bot.bot_id}: {item.get('title')}")
+                    if self.api.try_call("play", stream_url, bot_id=bot.bot_id, timeout=5):
+                        if skipped:
+                            self.send_channel_msg(f"⚠️ Пропущено недоступных треков: {skipped}.", cid=bot.cid)
+                        if announce:
+                            prefix = "📻 Запуск радио" if bot.is_radio else "▶ Играет Яндекс.Музыка"
+                            self.send_channel_msg(f"{prefix}: {item['title']}", cid=bot.cid)
+                        return item
+                    print(f"[PLAY] TS3AudioBot rejected playback for {item.get('title')}")
+                    with self.lock:
+                        if bot.current_item is item:
+                            bot.current_item = None
+                            bot.is_radio = False
+                            bot.play_seq += 1
+                    StreamHandler.streams.pop(bot.bot_id, None)
+                else:
+                    print(f"[PLAY] No audio stream for {item.get('title')}")
                 skipped += 1
-                print(f"[PLAY] No audio stream for {item.get('title')}")
                 with self.lock:
                     item = bot.queue.pop(0) if bot.queue and skipped < MAX_UNRESOLVED else None
-            if item is None:
-                self._stop_playback(bot, clear_queue=False)
-                self.send_channel_msg(f"⚠️ Не удалось получить аудиопоток (пропущено треков: {skipped}).", cid=bot.cid)
-                return None
-
-            StreamHandler.streams[bot.bot_id] = url
-            now = time.time()
-            with self.lock:
-                bot.current_item = item
-                bot.is_radio = item.get("source") == "radio"
-                bot.play_started_at = now
-                bot.next_check_at = now + START_GRACE
-                bot.seen_playing = False
-                bot.play_seq += 1
-            self._set_avatar(bot, item.get("cover_url"))
-            stream_url = f"http://{STREAM_HOST}:{self.stream_port}/stream/{bot.bot_id}/{int(now * 1000)}.mp3"
-            print(f"[PLAY] Bot #{bot.bot_id}: {item.get('title')}")
-            self.api.try_call("play", stream_url, bot_id=bot.bot_id, timeout=5)
-            if skipped:
-                self.send_channel_msg(f"⚠️ Пропущено недоступных треков: {skipped}.", cid=bot.cid)
-            if announce:
-                prefix = "📻 Запуск радио" if bot.is_radio else "▶ Играет Яндекс.Музыка"
-                self.send_channel_msg(f"{prefix}: {item['title']}", cid=bot.cid)
-            return item
+            self._stop_playback(bot, clear_queue=False)
+            self.send_channel_msg(f"⚠️ Не удалось получить аудиопоток (пропущено треков: {skipped}).", cid=bot.cid)
+            return None
 
     def _advance(self, bot, expected_seq=None, announce=True):
         """Next track (or the current one again when looping).
@@ -2053,10 +2061,12 @@ class TS3Bridge:
             suffix = " (24/7)" if cmd == "lofi" else ""
             item = {"title": f"Радио #{choice} — {name}{suffix}", "stream_url": url,
                     "cover_url": self.logo_url, "source": "radio"}
-            with self.lock:
-                bot.queue.clear()
-                bot.is_looping = False
-            if self.play_item(bot, item, announce=False):
+            with bot.play_lock:
+                with self.lock:
+                    bot.queue.clear()
+                    bot.is_looping = False
+                played = self.play_item(bot, item, announce=False)
+            if played:
                 reply(f"📻 Включено радио #{choice}: {name}{suffix}")
             return
 
@@ -2069,20 +2079,23 @@ class TS3Bridge:
             if not items:
                 reply(f"❌ {info or 'Трек не найден'}")
                 return
-            with self.lock:
-                busy = bot.current_item is not None
-                if busy:
-                    bot.queue.extend(items)
-                    position = len(bot.queue)
-                else:
-                    bot.queue[0:0] = items[1:]
+            played = None
+            with bot.play_lock:
+                with self.lock:
+                    busy = bot.current_item is not None
+                    if busy:
+                        bot.queue.extend(items)
+                        position = len(bot.queue)
+                    else:
+                        bot.queue[0:0] = items[1:]
+                if not busy:
+                    played = self.play_item(bot, items[0], announce=False)
             if busy:
                 if len(items) == 1:
                     reply(f"➕ Добавлено в очередь (#{position}): {items[0]['title']}")
                 else:
                     reply(f"➕ Добавлено в очередь: {len(items)} трек(ов) ({info}).")
                 return
-            played = self.play_item(bot, items[0], announce=False)
             if played is None:
                 return
             lines = [f"▶ Играет Яндекс.Музыка: {played['title']}"]
@@ -2186,7 +2199,9 @@ class TS3Bridge:
             if word.lower() == "resume" and status is not None and not status.get("Paused"):
                 reply("▶️ Воспроизведение уже идет.")
                 return
-            self.api.try_call("pause", bot_id=bot.bot_id)
+            if not self.api.try_call("pause", bot_id=bot.bot_id):
+                reply("⚠️ Не удалось изменить состояние воспроизведения.")
+                return
             status = self._playback_status(bot)
             if status is None:
                 reply("⏸️ Пауза / продолжение воспроизведения.")
@@ -2198,11 +2213,10 @@ class TS3Bridge:
 
         if cmd == "volume":
             if arg:
-                digits = re.sub(r"[^0-9]", "", arg)
-                if not digits:
+                if not re.fullmatch(r"[+-]?\d+", arg):
                     reply("Используйте: !vol <0..100> (например: !vol 50)")
                     return
-                value = max(0, min(100, int(digits)))
+                value = max(0, min(100, int(arg)))
                 if self.api.try_call("volume", value, bot_id=bot.bot_id):
                     reply(f"🔊 Громкость установлена на {value}%.")
                 else:

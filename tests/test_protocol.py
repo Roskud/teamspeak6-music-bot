@@ -100,6 +100,24 @@ class Ts6SshShellTest(unittest.TestCase):
             theirs.close()
 
 
+class QueryClientTest(unittest.TestCase):
+    def test_non_idempotent_command_is_not_retried_after_connection_error(self):
+        client = yb.TS3QueryClient("127.0.0.1", 10011, "serveradmin", "secret")
+        broken = mock.Mock()
+        broken.request.side_effect = OSError("connection lost after send")
+        client.conn = broken
+
+        def reconnect():
+            client.conn = broken
+            return broken
+
+        with mock.patch.object(client, "connect", side_effect=reconnect) as connect:
+            self.assertIsNone(client.execute("sendtextmessage targetmode=1 target=2 msg=hello",
+                                             idempotent=False))
+        self.assertEqual(broken.request.call_count, 1)
+        connect.assert_not_called()
+
+
 class SplitTest(unittest.TestCase):
     def assert_fits(self, chunks):
         for chunk in chunks:

@@ -159,7 +159,7 @@ def main():
     playing = False
     for station in ("1", "4", "2", "7"):
         user.say(f"!radio {station}")
-        if not user.wait_for(lambda m: f"Включено радио #{station}" in text_of(m), 15):
+        if not user.wait_for(lambda m, station=station: f"Включено радио #{station}" in text_of(m), 15):
             report(False, f"!radio {station} is confirmed")
             continue
         for _ in range(20):

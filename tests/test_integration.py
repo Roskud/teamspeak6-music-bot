@@ -100,6 +100,75 @@ class PlaybackTest(BridgeTestCase):
         self.assertFalse(item["preview"])
         track.get_download_info.assert_not_called()
 
+    def test_play_api_failure_clears_state_and_tries_next_item(self):
+        bot = self.bridge.bots[0]
+        first = {"title": "Broken", "stream_url": "https://radio.example/broken", "source": "radio"}
+        second = {"title": "Working", "stream_url": "https://radio.example/working", "source": "radio"}
+        bot.queue.append(second)
+        play_attempts = []
+
+        def fail_first_play(*parts, **kwargs):
+            if parts[0] == "play":
+                play_attempts.append(parts[1])
+                return len(play_attempts) > 1
+            return True
+
+        with mock.patch.object(self.bridge.api, "try_call", side_effect=fail_first_play):
+            played = self.bridge.play_item(bot, first, announce=False)
+        try:
+            self.assertIs(played, second)
+            self.assertEqual(len(play_attempts), 2)
+            self.assertIs(bot.current_item, second)
+            self.assertEqual(yb.StreamHandler.streams[0], second["stream_url"])
+        finally:
+            self.bridge._stop_playback(bot)
+
+    def test_play_api_failure_does_not_claim_playback_started(self):
+        bot = self.bridge.bots[0]
+        item = {"title": "Broken", "stream_url": "https://radio.example/broken", "source": "radio"}
+        with mock.patch.object(self.bridge.api, "try_call", return_value=False):
+            self.assertIsNone(self.bridge.play_item(bot, item))
+        self.assertIsNone(bot.current_item)
+        self.assertNotIn(0, yb.StreamHandler.streams)
+        self.assertFalse(any("▶ Играет" in text for text in self.texts(1)))
+
+    def test_queue_add_waits_for_track_finish_transition(self):
+        bot = self.bridge.bots[0]
+        bot.current_item = {"title": "Ending", "source": "radio"}
+        bot.next_check_at = time.time() + 60
+        new_item = self.bridge._make_track_item(self.ym.catalog["1"])
+        with mock.patch.object(self.bridge, "resolve_yandex", return_value=([new_item], None)):
+            bot.play_lock.acquire()
+            worker = threading.Thread(target=self.bridge.handle_msg,
+                                      args=("!play Song 1", "Alice", 1), daemon=True)
+            worker.start()
+            try:
+                time.sleep(0.15)
+                self.assertTrue(worker.is_alive(), "queue update must be serialized with track completion")
+            finally:
+                bot.play_lock.release()
+            worker.join(timeout=1)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(bot.queue, [new_item])
+        bot.current_item = None
+
+    def test_volume_rejects_garbage_and_clamps_negative_numbers(self):
+        self.bridge.handle_msg("!vol abc50", "Alice", 1)
+        self.assertTrue(self.wait_text(1, "Используйте: !vol"))
+        self.assertFalse([w for w in self.ab.words(0) if w[0] == "volume"])
+        self.bridge.handle_msg("!vol -20", "Alice", 1)
+        self.assertTrue(self.wait_text(1, "Громкость установлена на 0%"))
+        self.assertEqual(self.ab.bots[0]["volume"], 0)
+
+    def test_pause_api_failure_is_reported(self):
+        bot = self.bridge.bots[0]
+        bot.current_item = {"title": "Track", "source": "radio"}
+        bot.next_check_at = time.time() + 60
+        with mock.patch.object(self.bridge.api, "try_call", return_value=False):
+            self.bridge.handle_msg("!pause", "Alice", 1)
+        self.assertTrue(self.wait_text(1, "Не удалось изменить состояние воспроизведения"))
+        bot.current_item = None
+
     def test_play_replies_once_and_streams_through_redirect(self):
         self.ts.say(self.alice, "!play Song 1")
         self.assertTrue(self.wait_text(1, "▶ Играет Яндекс.Музыка: Artist 1 — Song 1 [02:00]"))
